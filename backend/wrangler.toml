@@ -1,0 +1,11 @@
+name = "asl-class-captions"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+# The extension's fixed ID comes from the "key" in extension/manifest.json.
+ALLOWED_ORIGINS = "chrome-extension://dllgenbfnehfdgohllogdfbphiedjifn"
+
+# Secrets (never in this file):
+#   npx wrangler secret put SIGN_SPEAK_SECRET_KEY
+#   npx wrangler secret put APP_TOKEN

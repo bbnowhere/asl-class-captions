@@ -1,0 +1,3 @@
+# Copy to .dev.vars for `npm run dev` (wrangler dev). .dev.vars is gitignored.
+SIGN_SPEAK_SECRET_KEY=s8k_sk_replace_me
+APP_TOKEN=replace_with_a_long_random_string
