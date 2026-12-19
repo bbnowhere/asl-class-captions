@@ -1,6 +1,6 @@
 # ASL Class Captions
 
-**Be understood in ASL on Zoom when no interpreter is available: your signing becomes native Zoom closed captions.**
+**Teach ASL on Zoom without stopping to type: your signing becomes native Zoom closed captions.**
 
 A Chrome extension that recognizes ASL from your webcam with [Sign-Speak](https://docs.sign-speak.com)'s IRIS 5 real-time API. You approve each sentence, and it appears for everyone in the Zoom meeting as normal Zoom CC. **Nobody else installs anything.**
 
@@ -10,15 +10,20 @@ A Chrome extension that recognizes ASL from your webcam with [Sign-Speak](https:
 
 ## 1. Problem statement
 
-Zoom's closed captions only come from speech. When a Deaf person signs, Zoom shows **nothing**. Hearing people in the meeting who don't know ASL can't follow unless an ASL interpreter is booked, and often none is: interpreters have to be scheduled and paid for, and many classes and meetings go ahead without one.
+I teach ASL to hearing students over Zoom. Two parts of every class still depend on typing:
 
-The result is that a Deaf signer on Zoom either has to switch to typing in the chat, which is slow and pulls them out of the conversation, or isn't understood at all.
+- **The introduction.** New students don't know any ASL yet. Welcoming them, explaining how the class works and what we will cover all has to be typed into the chat, because they can't follow it signed.
+- **Thorough explanations.** When something needs to be explained in depth during class, such as grammar, a sign's meaning in context, or a cultural point, the students' vocabulary isn't big enough yet. So I stop signing and type.
+
+Typing breaks the class. My hands leave the camera, the students wait and read a chat window instead of watching me, and long explanations get cut short because typing them is slow. The other option, an interpreter, has to be booked and paid for every class.
+
+Zoom can't help: its captions only come from speech, so when a teacher signs, Zoom shows **nothing**.
 
 ## 2. Why Deaf teachers and hearing students need this
 
-**Deaf teachers** teach many online ASL classes. Their students are hearing beginners who can't yet read much ASL. Today the teacher has to stop and type in the chat, or the class depends on an interpreter who has to be booked and paid for. With ASL Class Captions the teacher teaches in ASL, their own language, and stays in it the whole class.
+**For the teacher.** With ASL Class Captions I sign the introduction and the explanations, and the class reads them as Zoom captions. I don't stop to type and I stay on camera, in ASL, for the whole class. This matters most to Deaf teachers, who teach many online ASL classes and for whom ASL is their own language, but it helps any teacher who wants to keep the class in ASL.
 
-**Hearing students** follow every sentence in the captions from the first lesson, so they aren't lost while their signing vocabulary is small. Seeing the English for each sentence right as the teacher signs it also helps them learn: they connect the sign to its meaning in real time. They need nothing but Zoom's own CC button.
+**For hearing students.** They can follow every sentence from the very first lesson, instead of waiting for the chat. They keep watching the signing while they read, so they connect each sign to its English meaning as it happens, which is exactly what they came to learn. They need nothing but Zoom's own CC button.
 
 **The teacher controls every word.** Sign recognition is good but not perfect. A wrong caption in front of a class is worse than a short pause, so every sentence waits for the teacher's approval and can be fixed or dropped first. The teacher, not the AI, decides what the class reads.
 
