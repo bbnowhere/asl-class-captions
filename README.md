@@ -1,10 +1,12 @@
 # ASL Class Captions
 
-**Turn an ASL teacher's signing into native Zoom closed captions.**
+**Be understood in ASL on Zoom when no interpreter is available: your signing becomes native Zoom closed captions.**
 
-Zoom's own captions only come from speech, so a teacher who signs gets no captions at all. ASL Class Captions watches the teacher's webcam, recognizes ASL with [Sign-Speak](https://docs.sign-speak.com)'s real-time API, and sends the sentences the teacher approves to Zoom's closed-caption API. Every student sees them as normal Zoom CC. **Students install nothing.**
+Zoom's captions only come from speech, so a Deaf person who signs gets no captions at all. Hearing people in the meeting who don't know ASL can't follow unless an interpreter is booked, and often none is. ASL Class Captions watches the signer's webcam, recognizes ASL with [Sign-Speak](https://docs.sign-speak.com)'s real-time API, and sends the sentences the signer approves to Zoom's closed-caption API. Everyone in the meeting sees them as normal Zoom CC. **Nobody else installs anything.**
 
-It is built for teachers, including Deaf teachers, who teach ASL on Zoom to hearing beginners. They can teach in ASL, with captions for students who can't read ASL yet, without an interpreter in the room. The teacher stays in control of every word: no caption reaches students until the teacher sends it.
+The first use case is the online ASL class, often taught by Deaf teachers: the teacher signs, and hearing beginners who can't read ASL yet follow along in the captions. The same flow works in any Zoom meeting a Deaf signer leads: a team stand-up, a presentation, a parent–teacher meeting.
+
+The signer stays in control of every word. No caption reaches anyone until the signer sends it, and every caption can be fixed or dropped first.
 
 ```
  webcam ─▶ Teacher panel (Chrome extension) ──WebRTC──▶ Sign-Speak IRIS 5 recognition
