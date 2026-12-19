@@ -206,6 +206,49 @@ check("idle auto-stop sends slr.stop", (await js(`__dc.sent.map(e => e.type).joi
 check("idle notice shown", (await js(`document.getElementById("notice").textContent`)).includes("Recognition stopped"));
 await js(`__deliver({ type: "slr.stopped" })`);
 
+// Working from Zoom: badge, global shortcuts (as forwarded by the service
+// worker), and the floating window.
+check("badge shows 1 waiting", (await js(`chrome.action.getBadgeText({})`)) === "1");
+check("global shortcuts listed", (await js(`document.getElementById("global-keys").textContent`)).includes("Ctrl+Shift+1"),
+  await js(`document.getElementById("global-keys").textContent`));
+
+const gesture = await send("Runtime.evaluate", { expression: `document.getElementById("float").click()`, userGesture: true, awaitPromise: true }, sessionId);
+await sleep(800);
+const floatOpen = await js(`!!globalThis.documentPictureInPicture?.window`);
+check("floating window opens", floatOpen, JSON.stringify(gesture.result?.exceptionDetails ?? "") + (await js(`document.getElementById("error").textContent`)));
+if (floatOpen) {
+  const f = (id) => js(`documentPictureInPicture.window.document.getElementById("${id}").textContent`);
+  check("floating window shows next sentence", (await f("f-next-text")) === "I teach ASL.");
+  check("floating window styled", (await js(`documentPictureInPicture.window.document.styleSheets.length`)) > 0);
+}
+
+const command = (name) => send("Runtime.evaluate", { expression: `chrome.runtime.sendMessage({ type: "command", command: "${name}" })`, awaitPromise: true }, swSession);
+await js(`__dc.sent.length = 0`);
+await command("toggle-recognition");
+await sleep(300);
+check("global toggle starts recognition", (await js(`__dc.sent.map(e => e.type).join()`)) === "slr.start");
+await js(`__deliver({ type: "slr.started" }); __deliver({ type: "slr.transcript.delta", item_id: "i9", text: "Good morning", segments: [] })`);
+await sleep(1100);
+check("badge shows REC", (await js(`chrome.action.getBadgeText({})`)) === "REC");
+if (floatOpen) {
+  check("floating window shows recognizing + live text",
+    (await js(`documentPictureInPicture.window.document.getElementById("f-rec-label").textContent`)) === "● Recognizing" &&
+    (await js(`documentPictureInPicture.window.document.getElementById("f-partial").textContent`)) === "Good morning");
+}
+await command("toggle-recognition");
+await sleep(300);
+check("global toggle stops recognition", (await js(`__dc.sent.map(e => e.type).join()`)) === "slr.start,slr.stop");
+await js(`__deliver({ type: "slr.stopped" })`);
+
+await command("send-top");
+await sleep(500);
+check("global send posts to Zoom", zoomHits.at(-1)?.body === "I teach ASL.", JSON.stringify(zoomHits.at(-1)));
+check("badge cleared", (await js(`chrome.action.getBadgeText({})`)) === "");
+if (floatOpen) {
+  check("floating window: queue empty", (await js(`documentPictureInPicture.window.document.getElementById("f-next-text").textContent`)) === "No sentences waiting");
+  await js(`documentPictureInPicture.window.close()`);
+}
+
 await js(`__deliver({ type: "usage.update", usage: { input_seconds: 65 } })`);
 check("usage shows minutes", (await js(`document.getElementById("usage").textContent`)).startsWith("Recognition used 1:05"));
 
@@ -214,10 +257,10 @@ await sleep(300);
 check("disconnected", (await js(`document.getElementById("status").textContent`)) === "Disconnected");
 
 // Transcript survives a reload and exports.
-check("transcript has the 2 captions sent from the panel", (await js(`document.querySelectorAll("#sent li").length`)) === 2);
+check("transcript has the 3 captions sent from the panel", (await js(`document.querySelectorAll("#sent li").length`)) === 3);
 await send("Page.reload", {}, sessionId);
 await sleep(1500);
-check("transcript kept after reload", (await js(`document.querySelectorAll("#sent li").length`)) === 2);
+check("transcript kept after reload", (await js(`document.querySelectorAll("#sent li").length`)) === 3);
 const dl = join(profile, "downloads");
 await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
 await js(`document.getElementById("export-srt").click()`);

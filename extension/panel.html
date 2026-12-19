@@ -14,6 +14,7 @@
       <div id="status" class="pill" role="status" aria-live="polite">Not connected</div>
       <div id="recognizing" class="pill"><span id="recognizing-label" role="status" aria-live="polite">Recognition off</span><span id="recognizing-time"></span></div>
       <div id="usage" class="usage">Recognition used 0:00 · Connected 0:00</div>
+      <button id="float" type="button" aria-label="Open or close a small window that floats on top of Zoom">Float over Zoom</button>
     </div>
   </header>
 
@@ -59,6 +60,15 @@
           <dt><kbd>Esc</kbd></dt><dd>Discard the top sentence</dd>
         </dl>
         <p class="hint">Shortcuts pause while you type in a field. Recognition stops by itself after the idle time set in Settings.</p>
+        <h3>From Zoom or any other app</h3>
+        <dl id="global-keys" class="keys"></dl>
+        <p id="global-keys-warning" class="notice" hidden>
+          Some shortcuts aren't set. Choose Change shortcuts, give each one a key, and set it to Global.
+        </p>
+        <p class="hint">Chrome must be running. Use Float over Zoom to see the next sentence while Zoom is in front.</p>
+        <div class="buttons">
+          <button id="shortcuts" type="button" class="secondary" aria-label="Change keyboard shortcuts in Chrome's settings">Change shortcuts</button>
+        </div>
       </section>
     </div>
 

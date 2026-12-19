@@ -28,5 +28,31 @@
     "48": "icons/48.png",
     "128": "icons/128.png"
   },
+  "commands": {
+    "toggle-recognition": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+1",
+        "mac": "MacCtrl+Shift+1"
+      },
+      "description": "Start recognition, or stop it to finish the sentence",
+      "global": true
+    },
+    "send-top": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+2",
+        "mac": "MacCtrl+Shift+2"
+      },
+      "description": "Send the next sentence to Zoom",
+      "global": true
+    },
+    "discard-top": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+3",
+        "mac": "MacCtrl+Shift+3"
+      },
+      "description": "Discard the next sentence",
+      "global": true
+    }
+  },
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArQZUTUTJynQlpc+1NyYAhcCKLqIXlghlHmg3XESt3TOJfvjTtfQzyuXmuRy+jrtkl87vUHg/0Yn1gdSJ5ybGX2d2MKGhEWGP7TRH/oFtKq7bYAMX4k6eUrbxwwA9jHW6ZJtLyiAKDQ5pDkFPuDUthThDXCDWWPNTwfG8XrvM1GWjcxnsH3EpGqijKi4p+1u4rJ1pcbC6F/bc1O5ZKpsM/b865ppJ9qlc19mV9wQm92X9F4ow0k+FjQPOvZnjM08pseJlRvt/eD/CYl74voUp7xkyGrRkRcAhIKEe8omnAwut2bsmOs6q1RcI+Gyu0/6A8s4RYH2CgXP3rZlY2mJXPwIDAQAB"
 }

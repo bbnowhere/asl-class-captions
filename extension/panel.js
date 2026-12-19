@@ -5,6 +5,7 @@ import { loadSettings, saveSettings } from "./lib/settings.js";
 import { ReviewQueue, SentenceSplitter } from "./lib/review-queue.js";
 import { checkTokenUrl } from "./lib/zoom.js";
 import { Transcript, exportFileName } from "./lib/transcript.js";
+import { FloatWindow } from "./lib/float-window.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -26,6 +27,21 @@ let editingId = null;
 let sending = false;
 
 const TITLE = document.title;
+
+const floatWindow = new FloatWindow({
+  onAction: runAction,
+  onKeydown: onShortcut,
+  onClose: () => ($("float").textContent = "Float over Zoom"),
+});
+let lastBadge = null;
+
+// Global shortcuts (manifest "commands") arrive from the service worker.
+const COMMAND_ACTIONS = { "toggle-recognition": "toggle", "send-top": "send", "discard-top": "discard" };
+const COMMAND_LABELS = {
+  "toggle-recognition": "Start recognition / stop to finish the sentence",
+  "send-top": "Send the next sentence to Zoom",
+  "discard-top": "Discard the next sentence",
+};
 
 const STATUS_TEXT = {
   idle: ["Not connected", ""],
@@ -74,6 +90,15 @@ async function init() {
   $("export-txt").addEventListener("click", () => exportTranscript("txt"));
   $("export-srt").addEventListener("click", () => exportTranscript("srt"));
   $("clear-transcript").addEventListener("click", clearTranscript);
+  $("float").addEventListener("click", toggleFloat);
+  $("float").disabled = !FloatWindow.supported;
+  $("shortcuts").addEventListener("click", () => chrome.tabs.create({ url: "chrome://extensions/shortcuts" }));
+  chrome.runtime.onMessage.addListener((message) => {
+    if (message?.type === "command" && COMMAND_ACTIONS[message.command]) runAction(COMMAND_ACTIONS[message.command]);
+  });
+  renderGlobalShortcuts();
+  // Re-read shortcuts when coming back from chrome://extensions/shortcuts.
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && renderGlobalShortcuts());
   $("settings-form").addEventListener("submit", onSaveSettings);
   $("zoom-form").addEventListener("submit", onSaveZoomToken);
   $("zoom-test").addEventListener("click", sendTestCaption);
@@ -92,7 +117,10 @@ async function init() {
   renderTranscript();
 
   // Hang up if the tab closes, so the session doesn't keep running.
-  window.addEventListener("pagehide", () => client?.disconnect());
+  window.addEventListener("pagehide", () => {
+    client?.disconnect();
+    chrome.action.setBadgeText({ text: "" });
+  });
   setInterval(renderUsage, 1000);
   setInterval(checkIdle, 5000);
   renderStatus({ state: "idle" });
@@ -169,6 +197,7 @@ async function connect() {
     lastPartial = partial.text;
     $("partial").textContent = partial.text;
     enqueue(splitter.fromDelta(partial));
+    renderFloat();
   });
   client.on("final", (final) => {
     $("partial").textContent = "";
@@ -348,6 +377,8 @@ function renderQueue(inFlight = null) {
   $("send-top").disabled = sending || !queue.size;
   $("discard-top").disabled = sending || !queue.size;
   if (editingId !== null) list.querySelector("textarea")?.focus();
+  renderFloat();
+  updateBadge();
 }
 
 function queueItem(item, isTop, isSending) {
@@ -489,6 +520,7 @@ function setZoomStatus(text, tone) {
   const el = $("zoom-status");
   el.textContent = text;
   el.dataset.tone = tone;
+  renderFloat();
 }
 
 function renderUsage() {
@@ -508,6 +540,73 @@ function renderUsage() {
     $("recognizing-time").textContent = "";
     document.title = TITLE;
   }
+  renderFloat();
+  updateBadge();
+}
+
+// --- working from Zoom: global shortcuts, floating window, toolbar badge ---------
+
+/** One entry point for keys, global shortcuts and floating-window buttons. */
+function runAction(action) {
+  lastActivityAt = Date.now();
+  if (action === "toggle") toggleRecognition();
+  else if (action === "send") sendTop();
+  else if (action === "discard") discardTop();
+}
+
+async function toggleFloat() {
+  if (floatWindow.isOpen) {
+    floatWindow.close();
+    return;
+  }
+  try {
+    await floatWindow.open();
+    $("float").textContent = "Close floating window";
+    renderFloat();
+  } catch (err) {
+    showError(`Couldn't open the floating window: ${err.message}`);
+  }
+}
+
+function renderFloat() {
+  if (!floatWindow.isOpen) return;
+  const top = queue.top();
+  floatWindow.render({
+    status: { text: $("status").textContent, tone: $("status").dataset.tone ?? "" },
+    connected: client?.state === "admitted",
+    runningFor: recognizingSince ? mmss((Date.now() - recognizingSince) / 1000) : null,
+    partial: $("partial").textContent,
+    next: top?.text ?? null,
+    waiting: queue.size,
+    sending,
+    zoom: { text: $("zoom-status").textContent, tone: $("zoom-status").dataset.tone ?? "" },
+  });
+}
+
+/** Toolbar badge: REC while recognizing, else the number of sentences waiting. */
+function updateBadge() {
+  const text = recognizingSince ? "REC" : queue.size ? String(queue.size) : "";
+  if (text === lastBadge) return;
+  lastBadge = text;
+  chrome.action.setBadgeText({ text });
+  chrome.action.setBadgeBackgroundColor({ color: recognizingSince ? "#d93025" : "#ffd400" });
+  chrome.action.setBadgeTextColor({ color: recognizingSince ? "#ffffff" : "#000000" });
+}
+
+async function renderGlobalShortcuts() {
+  const commands = (await chrome.commands.getAll()).filter((c) => COMMAND_LABELS[c.name]);
+  $("global-keys").replaceChildren(
+    ...commands.flatMap((c) => {
+      const dt = document.createElement("dt");
+      const kbd = document.createElement("kbd");
+      kbd.textContent = c.shortcut || "not set";
+      dt.append(kbd);
+      const dd = document.createElement("dd");
+      dd.textContent = COMMAND_LABELS[c.name];
+      return [dt, dd];
+    }),
+  );
+  $("global-keys-warning").hidden = commands.every((c) => c.shortcut);
 }
 
 function mmss(seconds) {

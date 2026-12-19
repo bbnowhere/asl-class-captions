@@ -1,6 +1,8 @@
 // Service worker.
 // 1. Opens the teacher panel in a normal tab (popups close when they lose focus).
-// 2. Sends captions to Zoom. The POST runs here, with host permission for
+// 2. Forwards global keyboard shortcuts (chrome.commands, "global": true, so
+//    they work while Zoom has focus) to the panel.
+// 3. Sends captions to Zoom. The POST runs here, with host permission for
 //    *.zoom.us, so it isn't subject to CORS. lib/zoom.js only allows
 //    caption hosts (wmcc.zoom.us or regional ones like us04wmcc.zoom.us).
 //
@@ -26,6 +28,11 @@ chrome.action.onClicked.addListener(async () => {
   } else {
     await chrome.tabs.create({ url: PANEL_URL });
   }
+});
+
+chrome.commands.onCommand.addListener((command) => {
+  // No panel open means nobody to act on it; ignore.
+  chrome.runtime.sendMessage({ type: "command", command }).catch(() => {});
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
