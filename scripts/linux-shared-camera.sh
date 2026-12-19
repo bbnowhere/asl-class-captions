@@ -7,7 +7,7 @@
 # open. Choose "Shared Webcam" in both Zoom and the panel.
 #
 # One-time setup (needs sudo):
-#   sudo apt install v4l2loopback-dkms
+#   sudo apt install v4l2loopback-dkms linux-headers-$(uname -r)
 #   echo v4l2loopback | sudo tee /etc/modules-load.d/v4l2loopback.conf
 #   echo 'options v4l2loopback video_nr=10 card_label="Shared Webcam" exclusive_caps=1' \
 #     | sudo tee /etc/modprobe.d/v4l2loopback.conf
@@ -28,8 +28,21 @@ if ! command -v ffmpeg >/dev/null; then
   echo "ffmpeg is missing: sudo apt install ffmpeg" >&2; exit 1
 fi
 if [[ ! -e "$SINK" ]]; then
-  echo "No virtual camera at $SINK. Do the one-time setup at the top of this script:" >&2
-  sed -n '/^# One-time setup/,/^#   sudo modprobe/p' "$0" | sed 's/^# \{0,1\}//' >&2
+  echo "No virtual camera at $SINK." >&2
+  if grep -q '^v4l2loopback ' /proc/modules; then
+    echo "v4l2loopback is loaded but not at $SINK. Check /etc/modprobe.d/v4l2loopback.conf (video_nr=10), then:" >&2
+    echo "  sudo modprobe -r v4l2loopback && sudo modprobe v4l2loopback" >&2
+  elif /usr/sbin/modinfo v4l2loopback >/dev/null 2>&1; then
+    echo "The module is built but not loaded. Run: sudo modprobe v4l2loopback" >&2
+  elif dpkg -s v4l2loopback-dkms >/dev/null 2>&1; then
+    echo "v4l2loopback-dkms is installed but the module wasn't built, usually because the" >&2
+    echo "kernel headers for $(uname -r) are missing. Run:" >&2
+    echo "  sudo apt install linux-headers-$(uname -r)" >&2
+    echo "  sudo dkms autoinstall && sudo modprobe v4l2loopback" >&2
+  else
+    echo "Do the one-time setup at the top of this script:" >&2
+    sed -n '/^# One-time setup/,/^#   sudo modprobe/p' "$0" | sed 's/^# \{0,1\}//' >&2
+  fi
   exit 1
 fi
 if [[ ! -e "$SOURCE" ]]; then
