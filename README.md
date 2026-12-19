@@ -2,31 +2,141 @@
 
 **Be understood in ASL on Zoom when no interpreter is available: your signing becomes native Zoom closed captions.**
 
-Zoom's captions only come from speech, so a Deaf person who signs gets no captions at all. Hearing people in the meeting who don't know ASL can't follow unless an interpreter is booked, and often none is. ASL Class Captions watches the signer's webcam, recognizes ASL with [Sign-Speak](https://docs.sign-speak.com)'s real-time API, and sends the sentences the signer approves to Zoom's closed-caption API. Everyone in the meeting sees them as normal Zoom CC. **Nobody else installs anything.**
+A Chrome extension that recognizes ASL from your webcam with [Sign-Speak](https://docs.sign-speak.com)'s IRIS 5 real-time API. You approve each sentence, and it appears for everyone in the Zoom meeting as normal Zoom CC. **Nobody else installs anything.**
 
-The first use case is the online ASL class, often taught by Deaf teachers: the teacher signs, and hearing beginners who can't read ASL yet follow along in the captions. The same flow works in any Zoom meeting a Deaf signer leads: a team stand-up, a presentation, a parent–teacher meeting.
+[Try it](#try-it-judges) · [Demo video](#8-demo-video) · [How it works](#4-how-it-works) · [Sign-Speak integration](#5-sign-speak-api-integration)
 
-The signer stays in control of every word. No caption reaches anyone until the signer sends it, and every caption can be fixed or dropped first.
+---
+
+## 1. Problem statement
+
+Zoom's closed captions only come from speech. When a Deaf person signs, Zoom shows **nothing**. Hearing people in the meeting who don't know ASL can't follow unless an ASL interpreter is booked, and often none is: interpreters have to be scheduled and paid for, and many classes and meetings go ahead without one.
+
+The result is that a Deaf signer on Zoom either has to switch to typing in the chat, which is slow and pulls them out of the conversation, or isn't understood at all.
+
+## 2. Why Deaf teachers and hearing students need this
+
+**Deaf teachers** teach many online ASL classes. Their students are hearing beginners who can't yet read much ASL. Today the teacher has to stop and type in the chat, or the class depends on an interpreter who has to be booked and paid for. With ASL Class Captions the teacher teaches in ASL, their own language, and stays in it the whole class.
+
+**Hearing students** follow every sentence in the captions from the first lesson, so they aren't lost while their signing vocabulary is small. Seeing the English for each sentence right as the teacher signs it also helps them learn: they connect the sign to its meaning in real time. They need nothing but Zoom's own CC button.
+
+**The teacher controls every word.** Sign recognition is good but not perfect. A wrong caption in front of a class is worse than a short pause, so every sentence waits for the teacher's approval and can be fixed or dropped first. The teacher, not the AI, decides what the class reads.
+
+**Beyond the classroom.** The same flow works in any Zoom meeting a Deaf signer leads: a team stand-up, a presentation, a parent–teacher meeting.
+
+## 3. Proposed innovation
+
+- **Sign language into native Zoom captions.** Signing becomes real Zoom CC, posted through Zoom's own third-party captioning API. Everyone sees captions the way they already do, with no app, bot or extension on their side.
+- **Review-first live captioning.** Each recognized result is split into sentences. You approve a sentence with **Enter**, drop it with **Esc**, or click it to fix it. The yellow next-step line always says what to do, and sentences with a low recognition score are flagged.
+- **Works without leaving Zoom.** A floating window stays on top of Zoom with the live text and the next sentence. Global keyboard shortcuts start, finish, send and discard while Zoom is in front.
+- **Fair to people with limited credits.** Recognition runs only between two presses of Space. A visible timer, a toolbar badge and an idle auto-stop make it hard to leave recognition running by mistake.
+- **Nothing extra to install.** Run Zoom in Chrome next to the panel, and one webcam serves both. A preview mode lets anyone try the whole flow without a Zoom meeting.
+
+## 4. How it works
 
 ```
- webcam ─▶ Teacher panel (Chrome extension) ──WebRTC──▶ Sign-Speak IRIS 5 recognition
-               │   live text, review queue  ◀──text────┘
-               │
-               └─ Enter (approve) ──▶ Zoom caption API ──▶ every student's CC
+ Signer's webcam
+      │
+      ▼
+ ┌──────────────────────────────┐   WebRTC (video + data channel)   ┌──────────────────────────────┐
+ │ Signer panel                 │ ───────────────────────────────▶  │ Sign-Speak real-time API     │
+ │ (Chrome extension)           │ ◀───────────────────────────────  │ IRIS 5 sign recognition      │
+ │  live text · review queue    │   live text, finished sentences   └──────────────────────────────┘
+ │  floating window over Zoom   │
+ └──────────────┬───────────────┘   short-lived client secret
+                │   ▲ ─────────────────────────── Cloudflare Worker (holds the Sign-Speak key)
+   Enter        │
+   (approve)    ▼
+ Zoom closed-caption API (meeting's caption token) ──▶ every participant's CC
 ```
+
+1. **Connect.** The extension asks our Cloudflare Worker for a client secret. The Worker holds the Sign-Speak key and mints a secret that lasts 60 seconds and works for one session. The extension then opens a WebRTC call to Sign-Speak.
+2. **Sign.** Press **Space** and sign. Live text appears in large type as IRIS recognizes it. Press **Space** again to finish.
+3. **Review.** The finished result is split into sentences in the review queue. Fix or drop any of them.
+4. **Send.** **Enter** posts the next sentence to the meeting's Zoom caption token. Everyone sees it as Zoom CC, and it goes into the transcript.
+5. **Export.** Save the transcript as `.txt`, or as `.srt` subtitles for the class recording.
+
+## 5. Sign-Speak API integration
+
+ASL Class Captions uses Sign-Speak's **real-time API over WebRTC** with **IRIS 5**.
+
+| Step | Sign-Speak API | Where |
+|---|---|---|
+| Mint a client secret | `POST /v1/realtime/client_secrets` with `modalities: ["slr"]`, final model **`iris.5.glance`**, interim model **`iris.5.glimpse`** at 2 Hz, 15 fps. The secret lasts 60 seconds. | `backend/src/index.js`, `backend/src/session-config.js` |
+| Start the call | `POST /v1/realtime/calls` with the SDP offer (`application/sdp`): the audio section goes before the video section, and the `sign-speak-events` data channel is created before the offer. | `extension/lib/signspeak.js` |
+| Hang up | `DELETE` on the call URL from the `Location` header. After a fatal error, reconnect with a fresh secret (ICE restarts aren't supported). | `extension/lib/signspeak.js` |
+| Start / finish a sentence | `slr.start` / `slr.stop` on the data channel, each with a unique `event_id`. | Space, the main button, or Ctrl+Shift+1 |
+
+How server events drive the interface:
+
+| Server event | In the panel |
+|---|---|
+| `session.created` / `session.waiting` / `session.admitted` / `session.ended` | Connection status, including the queue position |
+| `slr.started` / `slr.stopped` | The "Recognition running" indicator, its timer, and the REC badge |
+| `slr.transcript.delta` | Large live text while you sign |
+| `slr.transcript.done` | Split by `segments` into one review-queue item per sentence; low `confidence` is flagged |
+| `usage.update` | Recognition minutes used |
+| `sign_activity_detection.activity` | Signing / idle indicator (opt-in) |
+| `error` | A plain-language message; fatal errors trigger a reconnect, except quota and credit errors |
+
+- **Opt-in previews:** sign activity detection with autotrigger, and continuous recognition, are allowlisted options in Settings. They are off by default, because they bill more.
+- **Keys stay server-side:** the Sign-Speak secret key never reaches the browser. The browser only ever sees `s8k_cs_` client secrets.
+
+## 6. Technology stack
+
+| Layer | Technology |
+|---|---|
+| Sign recognition | Sign-Speak real-time API, IRIS 5 (`iris.5.glance` final, `iris.5.glimpse` interim) |
+| Captions output | Zoom third-party closed-captioning API (per-meeting caption token) |
+| Browser extension | Chrome Manifest V3, plain JavaScript ES modules with no build step, so it loads unpacked straight from the repo |
+| Media | WebRTC: `RTCPeerConnection`, an `RTCDataChannel` for events, `getUserMedia` for the camera |
+| Working over Zoom | Document Picture-in-Picture (floating window), `chrome.commands` global shortcuts, toolbar badge |
+| Storage | `chrome.storage.local`: settings, the caption counter per token, the transcript |
+| Backend | Cloudflare Workers (Wrangler), with Worker secrets for the Sign-Speak key and the app token |
+| Tests | Node's built-in test runner (`node --test`), and an end-to-end test that drives headless Chrome through the DevTools Protocol |
+| Optional | `ffmpeg` + `v4l2loopback` to share one webcam with the Zoom desktop app on Linux |
+
+## 7. Accessibility impact
+
+**For Deaf signers:**
+- **Understood in your own language:** you sign in ASL, and the meeting reads English captions, with no typing.
+- **Your words, approved by you:** nothing appears under your name until you send it.
+- **Visual only:** no feature depends on sound, and there are no sound cues.
+- **Stay in the meeting:** the floating window and global shortcuts work over Zoom, so you keep your eyes on the class.
+
+**For everyone else in the meeting:**
+- **Nothing to install or learn:** captions arrive as normal Zoom CC, in each person's own caption settings.
+
+**Accessible by design:**
+- **Keyboard:** every control works from the keyboard, with visible 4 px yellow focus outlines. Space, Enter and Esc drive the whole flow, and shortcuts pause while you type in a field.
+- **Readable text:** live text is 40 px, queued sentences 28 px, and every colour pairing is high contrast. Colour always has a text label too: Start signing, Finish sentence, Send.
+- **Clear next step:** one main button changes with the state, and a next-step line always says what to do now.
+- **The caption students see:** the last caption is overlaid on your camera preview, styled like Zoom CC.
+- **Screen readers:** status, the queue and errors are `aria-live` regions. The once-a-second timer is kept out of them so screen readers aren't flooded. Every button has an `aria-label` and every field a label; the end-to-end test checks this.
+- **Narrow windows:** with the panel at half the screen beside Zoom, it becomes one column with the camera, live text and queue first.
+
+## 8. Demo video
+
+**▶ Demo video:** *(link added before submission)*
+
+The video shows a Zoom class captioned live:
+1. Zoom's own captions staying empty while the teacher signs.
+2. Signing, then the review queue, then Enter, then the caption on a student's screen.
+3. A recognition mistake fixed before anyone sees it.
+4. Control from inside Zoom with the floating window and the global shortcuts.
 
 ---
 
 ## Try it (judges)
 
-You need Google Chrome 116 or later, a webcam, and a Zoom account that can host a meeting.
+You need Google Chrome 116 or later and a webcam. A Zoom account that can host a meeting is optional: preview mode works without one.
 
 ### 1. Install the extension
 
-1. Download `asl-class-captions-extension-*.zip` from the GitHub release and unzip it, or clone this repo.
+1. Download `asl-class-captions-extension-*.zip` from the [latest release](https://github.com/bbnowhere/asl-class-captions/releases/latest) and unzip it, or clone this repo.
 2. Open `chrome://extensions`, turn on **Developer mode** (top right), and click **Load unpacked**.
 3. Choose the unzipped folder, or the repo's `extension/` folder.
-4. Pin **ASL Class Captions** to the toolbar and click its icon. The teacher panel opens in its own tab.
+4. Pin **ASL Class Captions** to the toolbar and click its icon. The panel opens in its own tab.
 5. Allow camera access.
 
 ### 2. Connect to Sign-Speak
@@ -35,99 +145,61 @@ Open **Settings** at the bottom of the panel and paste the **app token** from ou
 
 ### 3. Try it without Zoom (2 minutes)
 
-You can try the whole flow before setting up Zoom. With no Zoom token the panel is in **preview mode**: sentences you send appear over your camera preview, the way students would see them in Zoom, and go into the transcript.
+With no Zoom token, the panel is in **preview mode**: sentences you send appear over your camera preview, the way they'd look in Zoom, and go into the transcript.
 
 1. Click **Connect**, then **Start signing (Space)**.
 2. Sign a sentence, then press **Space** again to finish it. It appears in the **Review queue**.
 3. Press **Enter** to show it over your camera preview, or **Esc** to discard it.
 
-### 4. Start the Zoom meeting in Chrome
+### 4. Caption a Zoom meeting
 
-The recommended setup runs Zoom in Chrome, next to the panel. Chrome shares one webcam with both tabs, so Zoom shows your video while the panel reads your signing. Nothing else needs installing, on Windows, Mac or Linux.
+The recommended setup runs Zoom in Chrome, next to the panel. Chrome shares one webcam with both tabs, so Zoom shows your video while the panel reads your signing. This works on Windows, Mac and Linux.
 
-1. Once per account: in the Zoom web portal, go to **Settings → Meeting → Closed captioning**. Turn it on and allow the **API token for third-party closed captioning**.
-2. Start your meeting at [app.zoom.us](https://app.zoom.us) in Chrome as the host.
-3. Make sure Zoom's **automatic captions are off**. With them on, Zoom rejects captions from other services (HTTP 403).
-4. Open **Captions**, set up a third-party captioning service, and **copy the API token**. Menu wording varies by Zoom version.
-5. In the panel's **Captions go to** section, open **Connect a Zoom meeting**, paste the token, and click **Save token**. Then click **Send test caption**. It should appear as CC in the meeting.
+1. **Once per account:** in the Zoom web portal, go to **Settings → Meeting → Closed captioning**. Turn it on and allow the **API token for third-party closed captioning**.
+2. **Start the meeting** at [app.zoom.us](https://app.zoom.us) in Chrome. Make sure Zoom's **automatic captions are off**, or Zoom rejects outside captions (HTTP 403).
+3. **Copy the token:** the host opens **Captions**, sets up a third-party captioning service, and **copies the API token**. Menu wording varies by Zoom version.
+4. **Paste it into the panel:** in **Captions go to**, open **Connect a Zoom meeting**, paste the token, and click **Save token**. Then click **Send test caption**; it should appear as CC in the meeting.
+5. **Sign:** click **Float over Zoom**. Press **Space**, sign, press **Space**, then **Enter**. Participants turn on **CC / Show captions** in Zoom.
 
 Each new meeting needs a new token.
 
-### 5. Teach
-
-1. In the panel, pick your camera and click **Connect**. Wait for the status to say **Connected**.
-2. Click **Float over Zoom**. A small window stays on top of Zoom with the live text, the next sentence, and buttons.
-3. Press **Space** (or **Start signing**), sign a sentence, and press **Space** again (**Finish sentence**). The sentence goes into the review queue.
-4. Press **Enter** to send it to Zoom, or **Esc** to discard it. To fix a sentence first, click it, edit it, and press Enter to save.
-5. Students turn on captions in Zoom (**CC / Show captions**) and see your sentences.
-
----
-
 ## Controls
 
-| Key | In the panel or floating window | From any app, including the Zoom desktop app |
+| Action | In the panel or floating window | From any app, including the Zoom desktop app |
 |---|---|---|
 | Start signing / finish the sentence | <kbd>Space</kbd> | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd> |
-| Send the next sentence to Zoom | <kbd>Enter</kbd> | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>2</kbd> |
+| Send the next sentence | <kbd>Enter</kbd> | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>2</kbd> |
 | Discard the next sentence | <kbd>Esc</kbd> | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>3</kbd> |
 
-- On a Mac, the global shortcuts use the **Control** key, because Cmd+Shift+3/4/5 are the macOS screenshot keys.
-- Shortcuts pause while you type in a text field.
-- The global shortcuts need Chrome to be running, but not in front. If the panel shows one as "not set", click **Change shortcuts**, assign a key, and set its scope to **Global**. Chrome may not assign the suggested keys when the extension is reloaded or updated rather than freshly installed.
-- The toolbar icon shows **REC** while recognition runs, otherwise the number of sentences waiting.
+- **Mac:** the global shortcuts use the **Control** key, because Cmd+Shift+3/4/5 are the macOS screenshot keys.
+- **Global shortcuts** need Chrome to be running, but not in front. If the panel shows one as "not set", open **Keyboard shortcuts**, click **Change shortcuts**, assign a key, and set its scope to **Global**. Chrome may not assign the suggested keys after a reload or update.
+- **Toolbar badge:** the icon shows **REC** while recognition runs, otherwise the number of sentences waiting.
 
-## Using the Zoom desktop app instead
+## Using the Zoom desktop app
 
-The Zoom desktop app works too. The only catch is the camera: many webcams serve one app at a time, so Zoom shows no video while the panel has the camera. Your options:
+The Zoom desktop app works too. The only catch is the camera: many webcams serve one app at a time.
 
 | System | What to do |
 |---|---|
 | **Windows 11** | Settings → Bluetooth & devices → Cameras → your camera → Advanced camera settings → turn on **"Allow multiple apps to use camera at the same time"**. Microsoft built this setting with the Hard-of-Hearing community for sign language interpretation. |
 | **Windows 10** | Install [OBS Studio](https://obsproject.com), add your webcam as a source, click **Start Virtual Camera**, and choose **OBS Virtual Camera** in both Zoom and the panel. |
 | **macOS** | Usually works as is. If Zoom's video goes black, use OBS Virtual Camera as on Windows 10. |
-| **Linux** | Use Zoom in Chrome (above). Or set up a shared virtual camera with `scripts/linux-shared-camera.sh`, which needs `v4l2loopback` and has setup steps in its header. |
-
----
-
-## Why review-first
-
-Sign recognition is good but not perfect. In our first test, the live text wavered between "I work as an age group" and "I work as an SSO" before it settled. A wrong caption put in front of a class is worse than a short delay. So the default is **review-first**: each recognized sentence waits in a queue, and nothing reaches students until the teacher presses Enter. The teacher can edit a sentence or drop it.
-
-Finished results are split into one queue item per sentence (Sign-Speak's segments), so a misread fragment like "A, B." can be dropped without losing the sentences around it.
+| **Linux** | Use Zoom in Chrome. Or share the webcam with `scripts/linux-shared-camera.sh`, which needs `v4l2loopback`; setup steps are in the script's header. |
 
 ## Credits and cost
 
-- Sign-Speak bills recognition by the seconds of video it recognizes. The panel only sends video for recognition between **Space** and **Space**, so nothing is billed between sentences.
-- A red **● Recognition running m:ss** indicator, also shown in the tab title and as **REC** on the toolbar icon, makes it hard to forget recognition is on.
-- Recognition **stops by itself** after 3 idle minutes. You can change the time in Settings.
-- The header shows recognition minutes used this session.
-- **Sign activity detection** (signing / idle indicator, automatic start and stop) is **off by default**, because it is billed per connected minute. You can turn it on in Settings.
-
-## Accessibility and design
-
-- One main button that changes with the state: **Connect**, then **Start signing**, then **Finish sentence**, colour-coded green and red. A yellow line above the live text always says what to do next, for example *Press Enter to send "Hello everyone!"*.
-- The last caption appears over the camera preview, styled like Zoom CC, so the teacher sees what students see.
-- A sentence with a low recognition score is flagged for a second look before sending.
-- On a narrow window, such as half the screen beside Zoom, the panel becomes one column with the camera, live text and queue first.
-- Every control works from the keyboard, with visible focus outlines (4 px yellow).
-- Large, high-contrast text: live text is 40 px, queued sentences 28 px.
-- All feedback is visual; no sound cues.
-- Status, queue and errors are `aria-live` regions. The once-a-second timer is kept out of them so screen readers aren't flooded.
-- Every button has an `aria-label`, and every field has a label. The end-to-end test checks both.
+- **Billing:** Sign-Speak bills recognition by the seconds of video it recognizes. The panel only sends video for recognition between the two Space presses, so nothing is billed between sentences.
+- **Hard to forget:** a red **● Recognition running m:ss** indicator, also in the tab title, and a **REC** badge on the toolbar show when it's on.
+- **Idle auto-stop:** recognition stops by itself after 3 idle minutes. You can change this in Settings.
+- **Opt-in extras:** sign activity detection and continuous recognition are off by default, because they bill more.
 
 ## Privacy and security
 
-- The Sign-Speak secret key lives only in a Cloudflare Worker secret. The browser only ever gets **client secrets** (`s8k_cs_…`) that last 60 seconds and work for one session.
-- Every request to the Worker needs the app token, and browsers may only call it from this extension's fixed ID. It accepts only a short allowlist of session options, so it can't be used to run other models.
-- Video goes to Sign-Speak only while connected. Closing the panel tab hangs up.
-- The extension stores its settings, the Zoom token, the caption counter and the transcript locally in `chrome.storage.local`. Nothing else is kept.
-- Zoom captions are posted from the extension's service worker, only to Zoom caption hosts (`wmcc.zoom.us` or regional hosts such as `us04wmcc.zoom.us`).
-
-## Transcript
-
-Every caption sent to Zoom is listed with its time and kept until you clear it, even across a panel reload. **Export .txt** gives a timestamped transcript. **Export .srt** gives subtitles timed from the first caption, for a class recording.
-
----
+- **The Sign-Speak key:** it lives only in a Cloudflare Worker secret. The browser gets client secrets that last 60 seconds and work for one session.
+- **The Worker:** every request needs the app token, and browsers may only call it from this extension's fixed ID. It accepts only a short allowlist of session options.
+- **Video:** it goes to Sign-Speak only while connected. Closing the panel tab hangs up.
+- **Local storage:** settings, the Zoom token, the caption counter and the transcript are kept locally in `chrome.storage.local`. Nothing else is stored.
+- **Captions:** they are posted only to Zoom caption hosts (`wmcc.zoom.us`, or regional hosts such as `us04wmcc.zoom.us`).
 
 ## Troubleshooting
 
@@ -135,32 +207,26 @@ Every caption sent to Zoom is listed with its time and kept until you clear it, 
 |---|---|
 | *Zoom refused the caption (403)* | Turn off Zoom's automatic captions for the meeting, or copy a fresh API token. |
 | *Zoom doesn't know this token (404)* | The meeting ended or restarted. Copy a fresh API token. |
-| *Expected a Zoom API token URL…* | Paste the whole token URL Zoom copied. It starts with `https://` and a host ending in `wmcc.zoom.us`. |
+| *Expected a Zoom API token URL…* | Paste the whole token URL Zoom copied. Its host ends in `wmcc.zoom.us`. |
 | *The extension's background worker isn't responding* | Open `chrome://extensions`, click reload on ASL Class Captions, then close and reopen the panel tab. |
 | *The app token is wrong* | Paste the app token from the submission notes in Settings. |
 | *Sign-Speak credits are used up (402)* / *usage quota is reached (429)* | The demo account is out of credits. Contact us. |
-| *Sign activity detection isn't enabled for this key* | Turn sign activity detection off in Settings. |
-| Zoom shows no video | The panel has the camera. Use Zoom in Chrome, or see [Using the Zoom desktop app instead](#using-the-zoom-desktop-app-instead). |
-| Enter / Esc / Space do nothing | Focus is in a text field. Click an empty part of the page, or use the global shortcuts. |
-| Global shortcuts do nothing | Click **Change shortcuts** in the panel, assign the keys, and set them to **Global**. |
-| Nothing recognized | Check the camera preview, the lighting, and that the status says **Connected**. The **Event log** at the bottom of the panel shows every message from Sign-Speak. |
+| Zoom shows no video | The panel has the camera. Use Zoom in Chrome, or see [Using the Zoom desktop app](#using-the-zoom-desktop-app). |
+| Space / Enter / Esc do nothing | Focus is in a text field. Click an empty part of the page, or use the global shortcuts. |
+| Nothing recognized | Check the camera preview and the lighting, and that the status says **Connected**. The **Event log** at the bottom of the panel shows every message from Sign-Speak. |
 
----
-
-## How it works
+## Development
 
 | Part | What it does |
 |---|---|
-| `extension/panel.*` | Teacher panel: camera, live text, review queue, transcript, settings. |
-| `extension/lib/signspeak.js` | Sign-Speak WebRTC client. It mints a client secret, sends an SDP offer with the audio section before the video section (as Sign-Speak requires), and creates the `sign-speak-events` data channel. It hangs up with `DELETE`, and reconnects with a fresh secret after server errors (ICE restarts aren't supported). |
-| `extension/lib/review-queue.js` | Review queue, and the splitter that turns each finished result into one item per sentence. |
-| `extension/lib/zoom.js` | Zoom caption sender. It appends `&seq=N&lang=en-US` to the token URL without re-encoding it. `seq` always increases and is never reused: the last value is stored per token before each send. It retries once on network errors and 5xx, never on 403/404. |
-| `extension/lib/transcript.js` | Transcript store with .txt and .srt export. |
+| `extension/panel.*` | Panel: camera, live text, review queue, transcript, settings. |
+| `extension/lib/signspeak.js` | Sign-Speak WebRTC client (event emitter: `status`, `partial`, `final`, `activity`, `usage`, `error`). |
+| `extension/lib/review-queue.js` | Review queue, and the splitter that turns finished results into one item per sentence. |
+| `extension/lib/zoom.js` | Zoom caption sender. It appends `&seq=N&lang=en-US` without re-encoding the token. `seq` always increases and is stored per token before each send. It retries once on network errors and 5xx, never on 403/404. |
+| `extension/lib/transcript.js` | Transcript store with `.txt` and `.srt` export. |
 | `extension/lib/float-window.js` | The floating window over Zoom (Document Picture-in-Picture). |
 | `extension/background.js` | Service worker: opens the panel, sends captions to Zoom, forwards global shortcuts. |
-| `backend/` | Cloudflare Worker: `POST /client-secret` mints Sign-Speak client secrets. |
-
-Plain JavaScript with no build step, so the extension loads unpacked exactly as it is in the repo.
+| `backend/` | Cloudflare Worker: `POST /client-secret`. |
 
 ### Backend
 
@@ -172,26 +238,29 @@ npx wrangler secret put APP_TOKEN               # e.g. the output of: openssl ra
 npx wrangler deploy
 ```
 
-`ALLOWED_ORIGINS` in `wrangler.toml` holds the extension's fixed ID. The ID comes from the public `key` in `extension/manifest.json`. For local development, copy `.dev.vars.example` to `.dev.vars` and run `npm run dev`.
-
-Check a deployment with `scripts/test-client-secret.sh`, and check which models your key can use with `scripts/list-models.sh`. Test a Zoom token with `scripts/test-zoom-caption.sh <seq> "<text>"`.
+- **Allowed origin:** `ALLOWED_ORIGINS` in `wrangler.toml` holds the extension's fixed ID, which comes from the public `key` in `extension/manifest.json`.
+- **Local development:** copy `.dev.vars.example` to `.dev.vars` and run `npm run dev`.
+- **Checks:**
+  - `scripts/test-client-secret.sh` checks a deployment.
+  - `scripts/list-models.sh` lists the models your key can use.
+  - `scripts/test-zoom-caption.sh <seq> "<text>"` tests a Zoom token.
 
 ### Tests
 
 No test calls Sign-Speak or Zoom, so they use no credits.
 
 ```bash
-npm test                      # unit tests (node --test): seq counter, Zoom sender, queue, splitter, SRT/TXT, backend, WebRTC client
-node scripts/e2e-panel.mjs    # drives the real panel in headless Chrome with Sign-Speak faked and Zoom intercepted
+npm test                      # 47 unit tests: Worker, WebRTC client, Zoom sender, seq counter, queue, splitter, SRT/TXT
+node scripts/e2e-panel.mjs    # the real extension in headless Chrome, with Sign-Speak faked and Zoom intercepted
 ```
 
-The end-to-end script exercises:
-- Connect, then Space to sign and Space again to finish the sentence.
+The end-to-end test covers:
+- Connect, then Space to start and Space to finish a sentence.
 - Enter to send, Esc to discard, and editing a sentence.
-- seq numbers after a reload, and the 403 tip.
+- seq numbers after a reload, and 403 handling.
 - The idle auto-stop, global shortcuts, the floating window and the badge.
-- Transcript export.
-- Accessibility basics.
+- Preview mode and transcript export.
+- Accessibility checks.
 
 ### Package
 
@@ -199,13 +268,7 @@ The end-to-end script exercises:
 
 ## Known limitations
 
-- **Accuracy:** recognition improves when the teacher faces the camera in good light. Fingerspelled names come through less reliably than signs.
-- **Sentence boundaries:** you press Space after each sentence. Sign-Speak's continuous mode (a preview, under Settings) finishes sentences while you keep signing, but it bills for the whole time recognition runs.
-- **English only:** captions are sent as `en-US`.
-- **Cost:** recognition needs Sign-Speak credits, provided by the backend for judging.
-
-## Built with
-
-- [Sign-Speak real-time API](https://docs.sign-speak.com/guides/realtime.md): IRIS 5 sign recognition over WebRTC.
-- Zoom's third-party closed captioning API (the per-meeting caption API token).
-- Chrome Manifest V3, Document Picture-in-Picture, Cloudflare Workers.
+- **Accuracy:** recognition is best facing the camera in good light. Fingerspelled names come through less reliably than signs, which is one reason sentences are reviewed before sending.
+- **Sentence boundaries:** you press Space to finish each sentence. Sign-Speak's continuous mode, a preview under Settings, finishes sentences while you keep signing, but it bills for the whole time recognition runs.
+- **Languages:** ASL in, English captions (`en-US`) out.
+- **Credits:** recognition needs Sign-Speak credits. For judging they come from our backend.
