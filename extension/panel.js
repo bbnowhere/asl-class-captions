@@ -38,10 +38,15 @@ let lastBadge = null;
 // Global shortcuts (manifest "commands") arrive from the service worker.
 const COMMAND_ACTIONS = { "toggle-recognition": "toggle", "send-top": "send", "discard-top": "discard" };
 const COMMAND_LABELS = {
-  "toggle-recognition": "Start recognition / stop to finish the sentence",
-  "send-top": "Send the next sentence to Zoom",
+  "toggle-recognition": "Start signing / finish the sentence",
+  "send-top": "Send the next sentence",
   "discard-top": "Discard the next sentence",
 };
+
+// Below this score a queued sentence is flagged for a second look. Sign-Speak's
+// confidence is a relative score, not a probability, so this is a heuristic.
+const LOW_SCORE = 0.5;
+let overlayTimer = null;
 
 const STATUS_TEXT = {
   idle: ["Not connected", ""],
@@ -76,17 +81,20 @@ init();
 async function init() {
   settings = await loadSettings();
   fillSettingsForm();
-  if (!settings.appToken) $("settings").open = true;
+  if (!settings.appToken) {
+    $("settings").open = true;
+    $("appToken").focus();
+  }
+  renderZoomMode();
 
   await startCamera(settings.cameraId);
   await listCameras();
   navigator.mediaDevices.addEventListener("devicechange", listCameras);
 
   $("camera").addEventListener("change", onCameraChange);
-  $("connect").addEventListener("click", connect);
+  $("main-action").addEventListener("click", onMainAction);
   $("disconnect").addEventListener("click", () => client?.disconnect());
-  $("start").addEventListener("click", () => client?.start());
-  $("stop").addEventListener("click", () => client?.stop());
+  $("zoom-clear").addEventListener("click", usePreviewOnly);
   $("export-txt").addEventListener("click", () => exportTranscript("txt"));
   $("export-srt").addEventListener("click", () => exportTranscript("srt"));
   $("clear-transcript").addEventListener("click", clearTranscript);
@@ -237,16 +245,56 @@ function renderStatus({ state, queuePosition, reason }) {
 
   const busy = state !== "idle" && state !== "ended";
   connectedAt = state === "admitted" ? (connectedAt ?? Date.now()) : busy ? connectedAt : null;
-  $("connect").disabled = busy;
   $("disconnect").disabled = !busy;
   $("camera").disabled = busy;
-  $("start").disabled = state !== "admitted";
-  $("stop").disabled = state !== "admitted";
   if (!busy) {
     $("activity").hidden = true;
     $("partial").textContent = "";
   }
   renderUsage();
+}
+
+/** The big button: Connect, then Start signing / Finish sentence. */
+function onMainAction() {
+  const state = client?.state ?? "idle";
+  if (state === "idle" || state === "ended") connect();
+  else if (state === "admitted") toggleRecognition();
+}
+
+function renderControls() {
+  const state = client?.state ?? "idle";
+  let label;
+  let aria;
+  let kind;
+  if (state === "admitted") {
+    [label, aria, kind] = recognizingSince
+      ? ["Finish sentence (Space)", "Stop recognition and finish the sentence (Space)", "stop"]
+      : ["Start signing (Space)", "Start recognition (Space)", "go"];
+  } else if (state === "idle" || state === "ended") {
+    [label, aria, kind] = ["Connect", "Connect to Sign-Speak", "primary"];
+  } else {
+    [label, aria, kind] = ["Connecting…", "Connecting to Sign-Speak", "primary"];
+  }
+  const btn = $("main-action");
+  if (btn.textContent !== label) btn.textContent = label;
+  btn.setAttribute("aria-label", aria);
+  btn.className = `big ${kind}`;
+  btn.disabled = label === "Connecting…";
+}
+
+/** One line that always says what to do next. */
+function renderNextStep() {
+  const state = client?.state ?? "idle";
+  const top = queue.top();
+  let text;
+  if (!settings.appToken) text = "Add the app token in Settings to begin.";
+  else if (state === "idle" || state === "ended") text = "Press Connect to begin.";
+  else if (state !== "admitted") text = "Connecting to Sign-Speak…";
+  else if (recognizingSince) text = "Signing… press Space when you finish the sentence.";
+  else if (top && editingId === null) {
+    text = `Press Enter to ${settings.zoomTokenUrl ? "send" : "show"} “${top.text}”, or Esc to discard it.`;
+  } else text = "Press Space, then sign a sentence.";
+  if ($("next-step").textContent !== text) $("next-step").textContent = text;
 }
 
 function renderRecognizing(on) {
@@ -311,19 +359,20 @@ function onShortcut(event) {
   }
 }
 
+/**
+ * Send the top sentence to Zoom. Without a Zoom token (preview mode) it is
+ * shown on the camera preview and added to the transcript, so the whole flow
+ * can be tried without a Zoom meeting.
+ */
 async function sendTop() {
   if (sending || editingId !== null) return;
   if (!queue.size) return;
-  if (!settings.zoomTokenUrl) {
-    showError("Paste the Zoom API token in the Zoom captions section first.");
-    $("zoomTokenUrl").focus();
-    return;
-  }
+  const preview = !settings.zoomTokenUrl;
   const item = queue.takeTop();
   sending = true;
   renderQueue(item);
-  setZoomStatus("Sending…", "");
-  const result = await sendToZoom(item.text);
+  if (!preview) setZoomStatus("Sending…", "");
+  const result = preview ? { ok: true, seq: null } : await sendToZoom(item.text);
   sending = false;
   if (result.ok) {
     hideError();
@@ -333,10 +382,12 @@ async function sendTop() {
       confidence: item.confidence,
       segmentId: item.segmentId,
       seq: result.seq,
+      preview,
     });
     await chrome.storage.local.set({ transcript: transcript.toJSON() });
     renderTranscript();
-    setZoomStatus(`Sent caption #${result.seq}.`, "ok");
+    showCaption(item.text, preview);
+    setZoomStatus(preview ? "Shown in preview (not sent to Zoom)." : `Sent caption #${result.seq}.`, "ok");
   } else {
     queue.restoreTop(item);
     setZoomStatus(result.message, "bad");
@@ -374,9 +425,11 @@ function renderQueue(inFlight = null) {
   const items = inFlight ? [inFlight, ...queue.items] : queue.items;
   list.replaceChildren(...items.map((item, i) => queueItem(item, i === 0, item === inFlight)));
   $("queue-empty").hidden = items.length > 0;
+  $("queue-count").textContent = queue.size ? `(${queue.size})` : "";
   $("send-top").disabled = sending || !queue.size;
   $("discard-top").disabled = sending || !queue.size;
   if (editingId !== null) list.querySelector("textarea")?.focus();
+  renderNextStep();
   renderFloat();
   updateBadge();
 }
@@ -409,13 +462,11 @@ function queueItem(item, isTop, isSending) {
   });
   li.append(text);
 
-  const meta = [];
-  if (typeof item.confidence === "number") meta.push(`score ${item.confidence.toFixed(2)}`);
-  if (item.edited) meta.push("edited");
-  if (meta.length) {
+  const lowScore = typeof item.confidence === "number" && item.confidence < LOW_SCORE && !item.edited;
+  if (lowScore || item.edited) {
     const m = document.createElement("div");
-    m.className = "meta";
-    m.textContent = meta.join(" · ");
+    m.className = lowScore ? "meta warn" : "meta";
+    m.textContent = lowScore ? "⚠ Low recognition score: check before sending" : "Edited";
     li.append(m);
   }
   return li;
@@ -447,7 +498,7 @@ function editor(item) {
 
   const buttons = document.createElement("div");
   buttons.className = "buttons";
-  const saveBtn = Object.assign(document.createElement("button"), { type: "button", textContent: "Save" });
+  const saveBtn = Object.assign(document.createElement("button"), { type: "button", textContent: "Save", className: "primary" });
   saveBtn.setAttribute("aria-label", "Save the edited sentence");
   saveBtn.addEventListener("click", save);
   const cancelBtn = Object.assign(document.createElement("button"), { type: "button", textContent: "Cancel" });
@@ -467,10 +518,17 @@ function renderTranscript() {
       time.dateTime = e.sentAt;
       time.textContent = new Date(e.sentAt).toLocaleTimeString();
       li.append(time, e.text);
+      if (e.preview) {
+        const tag = document.createElement("span");
+        tag.className = "tag";
+        tag.textContent = "preview";
+        li.append(tag);
+      }
       return li;
     }),
   );
   const empty = transcript.size === 0;
+  $("sent-count").textContent = empty ? "" : `(${transcript.size})`;
   $("sent-empty").hidden = !empty;
   for (const id of ["export-txt", "export-srt", "clear-transcript"]) $(id).disabled = empty;
 }
@@ -502,8 +560,43 @@ async function onSaveZoomToken(event) {
   }
   await saveSettings({ zoomTokenUrl });
   settings.zoomTokenUrl = zoomTokenUrl;
-  setZoomStatus("Token saved.", "ok");
+  setZoomStatus("Token saved. Send a test caption to check it.", "ok");
+  renderZoomMode();
+  $("zoom-edit").open = false;
+  $("zoom-test").focus();
   return true;
+}
+
+async function usePreviewOnly() {
+  await saveSettings({ zoomTokenUrl: "" });
+  settings.zoomTokenUrl = "";
+  $("zoomTokenUrl").value = "";
+  setZoomStatus("", "");
+  renderZoomMode();
+}
+
+/** Zoom meeting connected, or preview only (no token). */
+function renderZoomMode() {
+  const zoom = Boolean(settings.zoomTokenUrl);
+  const mode = $("zoom-mode");
+  mode.textContent = zoom
+    ? "✓ Your Zoom meeting. Sentences you send appear as Zoom captions."
+    : "Preview only. Sentences you send appear on your camera preview and in the transcript, not in Zoom.";
+  mode.dataset.tone = zoom ? "ok" : "warn";
+  $("zoom-actions").hidden = !zoom;
+  $("zoom-edit-summary").textContent = zoom ? "Change Zoom token" : "Connect a Zoom meeting";
+  if (!zoom) $("zoom-edit").open = true;
+  $("send-top").textContent = zoom ? "Send (Enter)" : "Show (Enter)";
+  renderNextStep();
+}
+
+/** Show a caption over the camera preview, the way students see it in Zoom. */
+function showCaption(text, preview) {
+  $("caption-overlay-label").textContent = preview ? "Preview" : "Students see";
+  $("caption-overlay-text").textContent = text;
+  $("caption-overlay").hidden = false;
+  clearTimeout(overlayTimer);
+  overlayTimer = setTimeout(() => ($("caption-overlay").hidden = true), 10_000);
 }
 
 async function sendTestCaption() {
@@ -514,6 +607,7 @@ async function sendTestCaption() {
     result.ok ? `Test caption sent (#${result.seq}). Check Zoom's captions.` : result.message,
     result.ok ? "ok" : "bad",
   );
+  if (result.ok) showCaption("ASL Class Captions: test caption", false);
 }
 
 function setZoomStatus(text, tone) {
@@ -540,6 +634,8 @@ function renderUsage() {
     $("recognizing-time").textContent = "";
     document.title = TITLE;
   }
+  renderControls();
+  renderNextStep();
   renderFloat();
   updateBadge();
 }
@@ -594,7 +690,10 @@ function updateBadge() {
 }
 
 async function renderGlobalShortcuts() {
-  const commands = (await chrome.commands.getAll()).filter((c) => COMMAND_LABELS[c.name]);
+  const order = Object.keys(COMMAND_LABELS);
+  const commands = (await chrome.commands.getAll())
+    .filter((c) => COMMAND_LABELS[c.name])
+    .sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
   $("global-keys").replaceChildren(
     ...commands.flatMap((c) => {
       const dt = document.createElement("dt");
@@ -606,7 +705,9 @@ async function renderGlobalShortcuts() {
       return [dt, dd];
     }),
   );
-  $("global-keys-warning").hidden = commands.every((c) => c.shortcut);
+  const allSet = commands.every((c) => c.shortcut);
+  $("global-keys-warning").hidden = allSet;
+  if (!allSet) $("keys-help").open = true;
 }
 
 function mmss(seconds) {
@@ -643,6 +744,7 @@ async function onSaveSettings(event) {
   Object.assign(settings, next);
   $("autotrigger").checked = next.autotrigger;
   $("idleTimeoutMinutes").value = next.idleTimeoutMinutes;
+  renderNextStep();
   $("settings-saved").textContent = "Saved.";
   setTimeout(() => ($("settings-saved").textContent = ""), 3000);
 }

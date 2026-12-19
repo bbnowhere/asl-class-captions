@@ -8,13 +8,14 @@
   <script type="module" src="panel.js"></script>
 </head>
 <body>
+  <a class="skip" href="#live-heading">Skip to live recognition</a>
+
   <header class="topbar">
     <h1>ASL Class Captions</h1>
     <div class="indicators">
       <div id="status" class="pill" role="status" aria-live="polite">Not connected</div>
       <div id="recognizing" class="pill"><span id="recognizing-label" role="status" aria-live="polite">Recognition off</span><span id="recognizing-time"></span></div>
-      <div id="usage" class="usage">Recognition used 0:00 · Connected 0:00</div>
-      <button id="float" type="button" aria-label="Open or close a small window that floats on top of Zoom">Float over Zoom</button>
+      <button id="float" type="button" class="primary" aria-label="Open or close a small window that floats on top of Zoom">Float over Zoom</button>
     </div>
   </header>
 
@@ -23,97 +24,133 @@
 
   <main class="layout">
     <div class="col">
-      <section class="card" aria-labelledby="zoom-heading">
-        <h2 id="zoom-heading">Zoom captions</h2>
-        <p class="hint">
-          In Zoom (as host): Captions &rarr; set up a third-party captioning service &rarr; Copy the API token.
-          Turn <strong>off</strong> Zoom's automatic captions, or Zoom refuses these captions (403).
-          A new meeting needs a new token.
-        </p>
-        <form id="zoom-form">
-          <label for="zoomTokenUrl">Zoom API token URL</label>
-          <input id="zoomTokenUrl" type="url" autocomplete="off" spellcheck="false"
-                 placeholder="https://wmcc.zoom.us/closedcaption?id=...">
-          <div class="buttons">
-            <button type="submit" aria-label="Save the Zoom token">Save token</button>
-            <button id="zoom-test" type="button" aria-label="Send a test caption to Zoom">Send test caption</button>
+      <section id="camera-card" class="card" aria-labelledby="camera-heading">
+        <div class="card-head">
+          <h2 id="camera-heading">Camera</h2>
+          <button id="disconnect" type="button" class="link" aria-label="Disconnect from Sign-Speak" disabled>Disconnect</button>
+        </div>
+        <div class="stage">
+          <video id="preview" autoplay muted playsinline aria-label="Camera preview"></video>
+          <!-- The last caption, shown the way students see Zoom captions. -->
+          <div id="caption-overlay" class="caption-overlay" role="status" aria-live="polite" hidden>
+            <span id="caption-overlay-label" class="overlay-label">Students see</span>
+            <span id="caption-overlay-text"></span>
           </div>
-          <p id="zoom-status" class="zoom-status" role="status" aria-live="polite"></p>
-        </form>
-      </section>
-  
-      <section class="card" aria-labelledby="camera-heading">
-        <h2 id="camera-heading">Camera</h2>
-        <video id="preview" autoplay muted playsinline aria-label="Camera preview"></video>
+        </div>
+
+        <button id="main-action" type="button" class="big primary" aria-label="Connect to Sign-Speak">Connect</button>
+
+        <p id="usage" class="usage">Recognition used 0:00 · Connected 0:00</p>
+
         <label for="camera">Camera</label>
-        <select id="camera" aria-label="Camera" aria-describedby="camera-hint"></select>
-        <p id="camera-hint" class="hint">
-          Zoom shows no video while this panel uses the camera? Most webcams work in one app at a time.
-          Choose the same virtual camera in Zoom and here: <strong>Shared Webcam</strong> on Linux
-          (scripts/linux-shared-camera.sh) or <strong>OBS Virtual Camera</strong> on Windows.
-        </p>
-        <div class="buttons">
-          <button id="connect" type="button" aria-label="Connect to Sign-Speak">Connect</button>
-          <button id="disconnect" type="button" aria-label="Disconnect from Sign-Speak" disabled>Disconnect</button>
-          <button id="start" type="button" aria-label="Start recognition (Space)" disabled>Start (Space)</button>
-          <button id="stop" type="button" aria-label="Stop recognition and finish the sentence (Space)" disabled>Stop (Space)</button>
+        <select id="camera" aria-label="Camera"></select>
+        <details class="help">
+          <summary>Zoom shows no video?</summary>
+          <p>
+            Most webcams work in one app at a time. Run Zoom in Chrome at app.zoom.us: Chrome shares the
+            camera with both tabs. With the Zoom desktop app, use a camera both apps can share:
+            Windows 11's “Allow multiple apps to use camera”, <strong>OBS Virtual Camera</strong>, or
+            <strong>Shared Webcam</strong> on Linux (scripts/linux-shared-camera.sh).
+          </p>
+        </details>
+      </section>
+
+      <section id="zoom-card" class="card" aria-labelledby="zoom-heading">
+        <h2 id="zoom-heading">Captions go to</h2>
+        <p id="zoom-mode" class="zoom-mode"></p>
+        <div id="zoom-actions" class="buttons" hidden>
+          <button id="zoom-test" type="button" class="secondary" aria-label="Send a test caption to Zoom">Send test caption</button>
+          <button id="zoom-clear" type="button" class="secondary" aria-label="Remove the Zoom token and use preview only">Use preview only</button>
         </div>
-        <h3>Keyboard</h3>
-        <dl class="keys">
-          <dt><kbd>Space</kbd></dt><dd>Start recognition; press again to finish the sentence</dd>
-          <dt><kbd>Enter</kbd></dt><dd>Send the top sentence to Zoom</dd>
-          <dt><kbd>Esc</kbd></dt><dd>Discard the top sentence</dd>
-        </dl>
-        <p class="hint">Shortcuts pause while you type in a field. Recognition stops by itself after the idle time set in Settings.</p>
-        <h3>From Zoom or any other app</h3>
-        <dl id="global-keys" class="keys"></dl>
-        <p id="global-keys-warning" class="notice" hidden>
-          Some shortcuts aren't set. Choose Change shortcuts, give each one a key, and set it to Global.
-        </p>
-        <p class="hint">Chrome must be running. Use Float over Zoom to see the next sentence while Zoom is in front.</p>
-        <div class="buttons">
-          <button id="shortcuts" type="button" class="secondary" aria-label="Change keyboard shortcuts in Chrome's settings">Change shortcuts</button>
-        </div>
+        <p id="zoom-status" class="zoom-status" role="status" aria-live="polite"></p>
+
+        <details id="zoom-edit" class="help">
+          <summary id="zoom-edit-summary">Connect a Zoom meeting</summary>
+          <ol class="steps">
+            <li>Start the meeting as host (app.zoom.us in Chrome works best).</li>
+            <li>Turn <strong>off</strong> Zoom's automatic captions, or Zoom refuses these captions (403).</li>
+            <li>Open Captions, set up a third-party captioning service, and copy the API token.</li>
+            <li>Paste it here. A new meeting needs a new token.</li>
+          </ol>
+          <form id="zoom-form">
+            <label for="zoomTokenUrl">Zoom API token URL</label>
+            <input id="zoomTokenUrl" type="url" autocomplete="off" spellcheck="false"
+                   placeholder="https://wmcc.zoom.us/closedcaption?id=...">
+            <div class="buttons">
+              <button type="submit" class="primary" aria-label="Save the Zoom token">Save token</button>
+            </div>
+          </form>
+        </details>
       </section>
     </div>
 
-    <section class="card live" aria-labelledby="live-heading">
-      <h2 id="live-heading">Live recognition</h2>
-      <div id="activity" class="activity" role="status" aria-live="polite" hidden></div>
-      <!-- Updates several times a second, so it is not a live region. -->
-      <p id="partial" class="partial" aria-label="Live recognized text"></p>
+    <div class="col">
+      <section id="live-card" class="card live" aria-labelledby="live-heading">
+        <h2 id="live-heading" tabindex="-1">Live recognition</h2>
+        <p id="next-step" class="next-step" role="status" aria-live="polite"></p>
+        <div id="activity" class="activity" role="status" aria-live="polite" hidden></div>
+        <!-- Updates several times a second, so it is not a live region. -->
+        <p id="partial" class="partial" aria-label="Live recognized text"></p>
+      </section>
 
-      <h2 id="queue-heading">Review queue</h2>
-      <p class="hint">
-        <kbd>Enter</kbd> sends the top sentence to Zoom. <kbd>Esc</kbd> discards it.
-        Select a sentence to edit it.
-      </p>
-      <div class="buttons">
-        <button id="send-top" type="button" aria-label="Send the top sentence to Zoom (Enter)" disabled>Send (Enter)</button>
-        <button id="discard-top" type="button" aria-label="Discard the top sentence (Esc)" disabled>Discard (Esc)</button>
-      </div>
-      <ol id="queue" class="queue" aria-labelledby="queue-heading" aria-live="polite" aria-relevant="additions"></ol>
-      <p id="queue-empty" class="hint">No sentences waiting.</p>
+      <section id="queue-card" class="card" aria-labelledby="queue-heading">
+        <div class="card-head">
+          <h2 id="queue-heading">Review queue <span id="queue-count" class="count"></span></h2>
+          <div class="buttons tight">
+            <button id="send-top" type="button" class="go" aria-label="Send the next sentence (Enter)" disabled>Send (Enter)</button>
+            <button id="discard-top" type="button" class="secondary" aria-label="Discard the next sentence (Esc)" disabled>Discard (Esc)</button>
+          </div>
+        </div>
+        <ol id="queue" class="queue" aria-labelledby="queue-heading" aria-live="polite" aria-relevant="additions"></ol>
+        <p id="queue-empty" class="hint">No sentences waiting. Finished sentences appear here; click one to fix it before sending.</p>
+      </section>
 
-      <h2 id="sent-heading">Transcript (sent to Zoom)</h2>
-      <div class="buttons">
-        <button id="export-txt" type="button" aria-label="Export the transcript as a text file" disabled>Export .txt</button>
-        <button id="export-srt" type="button" aria-label="Export the transcript as SRT subtitles" disabled>Export .srt</button>
-        <button id="clear-transcript" type="button" class="secondary" aria-label="Clear the transcript" disabled>Clear</button>
-      </div>
-      <ol id="sent" class="sent" aria-labelledby="sent-heading"></ol>
-      <p id="sent-empty" class="hint">Nothing sent yet. The transcript is kept until you clear it.</p>
-    </section>
+      <section id="sent-card" class="card" aria-labelledby="sent-heading">
+        <div class="card-head">
+          <h2 id="sent-heading">Transcript <span id="sent-count" class="count"></span></h2>
+          <div class="buttons tight">
+            <button id="export-txt" type="button" class="secondary" aria-label="Export the transcript as a text file" disabled>Export .txt</button>
+            <button id="export-srt" type="button" class="secondary" aria-label="Export the transcript as SRT subtitles" disabled>Export .srt</button>
+            <button id="clear-transcript" type="button" class="secondary" aria-label="Clear the transcript" disabled>Clear</button>
+          </div>
+        </div>
+        <ol id="sent" class="sent" aria-labelledby="sent-heading"></ol>
+        <p id="sent-empty" class="hint">Nothing sent yet. The transcript is kept until you clear it.</p>
+      </section>
+    </div>
   </main>
+
+  <details id="keys-help" class="card">
+    <summary>Keyboard shortcuts</summary>
+    <h3>In this panel and the floating window</h3>
+    <dl class="keys">
+      <dt><kbd>Space</kbd></dt><dd>Start signing; press again to finish the sentence</dd>
+      <dt><kbd>Enter</kbd></dt><dd>Send the next sentence</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Discard the next sentence</dd>
+    </dl>
+    <p class="hint">Shortcuts pause while you type in a field. Recognition stops by itself after the idle time set in Settings.</p>
+    <h3>From Zoom or any other app</h3>
+    <dl id="global-keys" class="keys"></dl>
+    <p id="global-keys-warning" class="notice" hidden>
+      Some shortcuts aren't set. Choose Change shortcuts, give each one a key, and set it to Global.
+    </p>
+    <p class="hint">Chrome must be running. Float over Zoom shows the next sentence while Zoom is in front.</p>
+    <div class="buttons">
+      <button id="shortcuts" type="button" class="secondary" aria-label="Change keyboard shortcuts in Chrome's settings">Change shortcuts</button>
+    </div>
+  </details>
 
   <details id="settings" class="card">
     <summary>Settings</summary>
     <form id="settings-form">
+      <label for="appToken">App token</label>
+      <input id="appToken" name="appToken" type="password" autocomplete="off">
+
       <label for="backendUrl">Backend URL</label>
       <input id="backendUrl" name="backendUrl" type="url" required autocomplete="off">
 
-      <label for="appToken">App token</label>
-      <input id="appToken" name="appToken" type="password" autocomplete="off">
+      <label for="idleTimeoutMinutes">Stop recognition after this many idle minutes</label>
+      <input id="idleTimeoutMinutes" name="idleTimeoutMinutes" type="number" min="1" max="30" step="1" inputmode="numeric">
 
       <label class="check">
         <input id="signActivityDetection" name="signActivityDetection" type="checkbox">
@@ -123,13 +160,9 @@
         <input id="autotrigger" name="autotrigger" type="checkbox">
         Start and stop recognition automatically when I sign (needs sign activity detection)
       </label>
-
-      <label for="idleTimeoutMinutes">Stop recognition after this many idle minutes</label>
-      <input id="idleTimeoutMinutes" name="idleTimeoutMinutes" type="number" min="1" max="30" step="1" inputmode="numeric">
-
       <label class="check">
         <input id="continuous" name="continuous" type="checkbox">
-        Continuous recognition (preview): sentences finish while I keep signing, no Stop needed
+        Continuous recognition (preview): sentences finish while I keep signing, no Space needed
       </label>
 
       <label for="audioMode">Audio section (testing)</label>
@@ -140,7 +173,7 @@
       </select>
 
       <div class="buttons">
-        <button type="submit" aria-label="Save settings">Save settings</button>
+        <button type="submit" class="primary" aria-label="Save settings">Save settings</button>
         <span id="settings-saved" role="status" aria-live="polite"></span>
       </div>
       <p class="hint">Settings apply on the next Connect.</p>

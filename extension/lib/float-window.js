@@ -21,9 +21,9 @@ const TEMPLATE = `
     <span id="f-more" class="meta"></span>
   </div>
   <div class="buttons">
-    <button id="f-toggle" type="button"></button>
-    <button id="f-send" type="button" aria-label="Send the next sentence to Zoom (Enter)">Send (Enter)</button>
-    <button id="f-discard" type="button" aria-label="Discard the next sentence (Esc)">Discard (Esc)</button>
+    <button id="f-toggle" type="button" class="go"></button>
+    <button id="f-send" type="button" class="primary" aria-label="Send the next sentence (Enter)">Send (Enter)</button>
+    <button id="f-discard" type="button" class="secondary" aria-label="Discard the next sentence (Esc)">Discard (Esc)</button>
   </div>
   <p id="f-zoom" class="zoom-status" role="status" aria-live="polite"></p>
 `;
@@ -103,9 +103,10 @@ export class FloatWindow {
     set($("f-more"), s.waiting > 1 ? `+${s.waiting - 1} more` : "");
 
     const toggle = $("f-toggle");
-    set(toggle, s.runningFor ? "Stop (Space)" : "Start (Space)");
+    set(toggle, s.runningFor ? "Finish (Space)" : "Start signing (Space)");
     toggle.setAttribute("aria-label", s.runningFor ? "Stop recognition and finish the sentence (Space)" : "Start recognition (Space)");
     toggle.disabled = !s.connected;
+    toggle.className = s.runningFor ? "stop" : "go";
     $("f-send").disabled = s.sending || !s.next;
     $("f-discard").disabled = s.sending || !s.next;
 

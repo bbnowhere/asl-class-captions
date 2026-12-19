@@ -122,12 +122,15 @@ await js(`chrome.storage.local.set({ appToken: "test", zoomTokenUrl: "https://wm
 await send("Page.reload", {}, sessionId);
 await sleep(1500);
 
-await js(`document.getElementById("connect").click()`);
+check("main button says Connect", (await js(`document.getElementById("main-action").textContent`)) === "Connect");
+await js(`document.getElementById("main-action").click()`);
 await sleep(500);
 await js(`__deliver({ type: "session.created" }); __deliver({ type: "session.admitted", session: {} })`);
 check("status Connected", (await js(`document.getElementById("status").textContent`)) === "Connected");
 
-await js(`document.getElementById("start").click()`);
+check("main button offers Start signing", (await js(`document.getElementById("main-action").textContent`)) === "Start signing (Space)");
+check("next step says press Space", (await js(`document.getElementById("next-step").textContent`)).includes("Press Space"));
+await js(`document.getElementById("main-action").click()`);
 check("Start sends slr.start", (await js(`__dc.sent.map(e => e.type).join()`)) === "slr.start");
 await js(`__deliver({ type: "slr.started" })`);
 check("recognition indicator on", (await js(`document.getElementById("recognizing").textContent`)).includes("running"));
@@ -143,17 +146,23 @@ await js(`__deliver({ type: "slr.transcript.done", item_id: "i1", confidence: 0.
 check("4 sentences queued", JSON.stringify(await queueTexts()) === JSON.stringify(["Hello!", "My name is Alek.", "A, B.", "I teach ASL."]), JSON.stringify(await queueTexts()));
 
 // Mouse-click Stop leaves focus on the button; shortcuts must still work.
-const box = await js(`(() => { const r = document.getElementById("stop").getBoundingClientRect(); return { x: r.x + 5, y: r.y + 5 }; })()`);
+check("main button offers Finish sentence", (await js(`document.getElementById("main-action").textContent`)) === "Finish sentence (Space)");
+check("next step while signing", (await js(`document.getElementById("next-step").textContent`)).startsWith("Signing"));
+await sleep(450); // past the double-tap guard
+const box = await js(`(() => { const r = document.getElementById("main-action").getBoundingClientRect(); return { x: r.x + 5, y: r.y + 5 }; })()`);
 await send("Input.dispatchMouseEvent", { type: "mousePressed", x: box.x, y: box.y, button: "left", clickCount: 1 }, sessionId);
 await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: box.x, y: box.y, button: "left", clickCount: 1 }, sessionId);
 await sleep(200);
 check("focus released after mouse click", (await js(`document.activeElement === document.body`)));
 
+await js(`__deliver({ type: "slr.stopped" })`);
+check("next step names the top sentence", (await js(`document.getElementById("next-step").textContent`)).includes("“Hello!”"));
 await key("Enter");
 check("Enter sent top to Zoom", zoomHits.length === 1 && zoomHits[0].body === "Hello!", JSON.stringify(zoomHits[0]));
 check("seq=1, lang, token untouched", zoomHits[0]?.url === "https://wmcc.zoom.us/closedcaption?id=FAKE&signature=a%2Fb&seq=1&lang=en-US", zoomHits[0]?.url);
 check("text/plain", zoomHits[0]?.type === "text/plain");
 check("sent list has it", (await js(`document.getElementById("sent").textContent`)).includes("Hello!"));
+check("overlay shows what students see", (await js(`!document.getElementById("caption-overlay").hidden && document.getElementById("caption-overlay").textContent.includes("Students see") && document.getElementById("caption-overlay-text").textContent === "Hello!"`)));
 
 // Edit the new top item: click its text, replace, Enter saves.
 await js(`document.querySelector("#queue .item-text").click()`);
@@ -168,7 +177,7 @@ await key("Escape");
 check("Esc discarded 'A, B.'", JSON.stringify(await queueTexts()) === '["I teach ASL."]', JSON.stringify(await queueTexts()));
 
 // Shortcuts must not fire while typing.
-await js(`document.getElementById("zoomTokenUrl").focus()`);
+await js(`document.getElementById("zoom-edit").open = true; document.getElementById("zoomTokenUrl").focus()`);
 await key("Enter");
 check("Enter in a text field doesn't send", zoomHits.length === 2);
 await js(`document.activeElement.blur()`);
@@ -200,7 +209,8 @@ await js(`__deliver({ type: "slr.stopped" })`);
 check("indicator off", (await js(`document.getElementById("recognizing").textContent`)) === "Recognition off");
 
 // Idle auto-stop: recognition running, then 4 minutes with no new text.
-await js(`__dc.sent.length = 0; document.getElementById("start").click(); __deliver({ type: "slr.started" }); __advance(4 * 60_000)`);
+await sleep(450);
+await js(`__dc.sent.length = 0; document.getElementById("main-action").click(); __deliver({ type: "slr.started" }); __advance(4 * 60_000)`);
 await sleep(5500);
 check("idle auto-stop sends slr.stop", (await js(`__dc.sent.map(e => e.type).join()`)) === "slr.start,slr.stop");
 check("idle notice shown", (await js(`document.getElementById("notice").textContent`)).includes("Recognition stopped"));
@@ -271,6 +281,24 @@ const srtFile = files.find((f) => f.endsWith(".srt"));
 const srt = srtFile ? readFileSync(join(dl, srtFile), "utf8") : "";
 check("SRT export", /^1\n00:00:00,000 --> 00:00:0\d,\d{3}\nHello!\n\n2\n/.test(srt), JSON.stringify(srt.slice(0, 120)));
 check("TXT export", files.some((f) => f.endsWith(".txt")), files.join());
+
+// Preview mode: no Zoom token, so Enter shows the caption on the preview only.
+await js(`document.getElementById("zoom-clear").click()`);
+await sleep(300);
+check("preview mode explained", (await js(`document.getElementById("zoom-mode").textContent`)).startsWith("Preview only"));
+check("send button says Show", (await js(`document.getElementById("send-top").textContent`)) === "Show (Enter)");
+await js(`document.getElementById("main-action").click()`);
+await sleep(500);
+await js(`__deliver({ type: "session.admitted", session: {} }); __deliver({ type: "slr.transcript.done", item_id: "p1", confidence: 0.3, text: "x", segments: [{ id: "p", start: 0, end: 1, text: "Practice with me." }] })`);
+check("low score flagged", (await js(`document.querySelector("#queue .meta")?.textContent ?? ""`)).includes("Low recognition score"));
+const hitsBefore = zoomHits.length;
+await js(`document.activeElement.blur()`);
+await key("Enter");
+check("preview: nothing sent to Zoom", zoomHits.length === hitsBefore);
+check("preview: overlay shows it", (await js(`document.getElementById("caption-overlay-label").textContent + "|" + document.getElementById("caption-overlay-text").textContent`)) === "Preview|Practice with me.");
+check("preview: transcript entry tagged", (await js(`document.querySelector("#sent li:last-child")?.textContent ?? ""`)).includes("Practice with me.preview"));
+await js(`document.getElementById("disconnect").click()`);
+await sleep(300);
 
 // Accessibility basics.
 check("every button has an aria-label", (await js(`[...document.querySelectorAll("button")].every(b => b.getAttribute("aria-label"))`)));

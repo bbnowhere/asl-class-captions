@@ -31,7 +31,15 @@ You need Google Chrome 116 or later, a webcam, and a Zoom account that can host 
 
 Open **Settings** at the bottom of the panel and paste the **app token** from our submission notes. The backend URL is already filled in. Click **Save settings**.
 
-### 3. Start the Zoom meeting in Chrome
+### 3. Try it without Zoom (2 minutes)
+
+You can try the whole flow before setting up Zoom. With no Zoom token the panel is in **preview mode**: sentences you send appear over your camera preview, the way students would see them in Zoom, and go into the transcript.
+
+1. Click **Connect**, then **Start signing (Space)**.
+2. Sign a sentence, then press **Space** again to finish it. It appears in the **Review queue**.
+3. Press **Enter** to show it over your camera preview, or **Esc** to discard it.
+
+### 4. Start the Zoom meeting in Chrome
 
 The recommended setup runs Zoom in Chrome, next to the panel. Chrome shares one webcam with both tabs, so Zoom shows your video while the panel reads your signing. Nothing else needs installing, on Windows, Mac or Linux.
 
@@ -39,15 +47,15 @@ The recommended setup runs Zoom in Chrome, next to the panel. Chrome shares one 
 2. Start your meeting at [app.zoom.us](https://app.zoom.us) in Chrome as the host.
 3. Make sure Zoom's **automatic captions are off**. With them on, Zoom rejects captions from other services (HTTP 403).
 4. Open **Captions**, set up a third-party captioning service, and **copy the API token**. Menu wording varies by Zoom version.
-5. Paste the token in the panel's **Zoom captions** section and click **Send test caption**. It should appear as CC in the meeting.
+5. In the panel's **Captions go to** section, open **Connect a Zoom meeting**, paste the token, and click **Save token**. Then click **Send test caption**. It should appear as CC in the meeting.
 
 Each new meeting needs a new token.
 
-### 4. Teach
+### 5. Teach
 
 1. In the panel, pick your camera and click **Connect**. Wait for the status to say **Connected**.
 2. Click **Float over Zoom**. A small window stays on top of Zoom with the live text, the next sentence, and buttons.
-3. Press **Space**, sign a sentence, and press **Space** again. The sentence goes into the review queue.
+3. Press **Space** (or **Start signing**), sign a sentence, and press **Space** again (**Finish sentence**). The sentence goes into the review queue.
 4. Press **Enter** to send it to Zoom, or **Esc** to discard it. To fix a sentence first, click it, edit it, and press Enter to save.
 5. Students turn on captions in Zoom (**CC / Show captions**) and see your sentences.
 
@@ -57,7 +65,7 @@ Each new meeting needs a new token.
 
 | Key | In the panel or floating window | From any app, including the Zoom desktop app |
 |---|---|---|
-| Start recognition / stop to finish the sentence | <kbd>Space</kbd> | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd> |
+| Start signing / finish the sentence | <kbd>Space</kbd> | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd> |
 | Send the next sentence to Zoom | <kbd>Enter</kbd> | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>2</kbd> |
 | Discard the next sentence | <kbd>Esc</kbd> | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>3</kbd> |
 
@@ -93,8 +101,12 @@ Finished results are split into one queue item per sentence (Sign-Speak's segmen
 - The header shows recognition minutes used this session.
 - **Sign activity detection** (signing / idle indicator, automatic start and stop) is **off by default**, because it is billed per connected minute. You can turn it on in Settings.
 
-## Accessibility
+## Accessibility and design
 
+- One main button that changes with the state: **Connect**, then **Start signing**, then **Finish sentence**, colour-coded green and red. A yellow line above the live text always says what to do next, for example *Press Enter to send "Hello everyone!"*.
+- The last caption appears over the camera preview, styled like Zoom CC, so the teacher sees what students see.
+- A sentence with a low recognition score is flagged for a second look before sending.
+- On a narrow window, such as half the screen beside Zoom, the panel becomes one column with the camera, live text and queue first.
 - Every control works from the keyboard, with visible focus outlines (4 px yellow).
 - Large, high-contrast text: live text is 40 px, queued sentences 28 px.
 - All feedback is visual; no sound cues.
