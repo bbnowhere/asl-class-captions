@@ -326,6 +326,15 @@ async function sendToZoom(text) {
     const reply = await chrome.runtime.sendMessage({ type: "zoom.send", tokenUrl: settings.zoomTokenUrl, text });
     return reply ?? { ok: false, message: "No reply from the extension's background worker." };
   } catch (err) {
+    // Usually the extension was updated on disk but not reloaded, so the old
+    // background worker (or none) is running.
+    if (/Receiving end does not exist|Extension context invalidated/i.test(err.message)) {
+      return {
+        ok: false,
+        message:
+          "The extension's background worker isn't responding. Open chrome://extensions, click reload on ASL Class Captions, then close this tab and reopen the panel.",
+      };
+    }
     return { ok: false, message: `Couldn't send: ${err.message}` };
   }
 }
