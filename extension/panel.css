@@ -202,3 +202,25 @@ kbd {
 }
 .sent li { font-size: 20px; margin-bottom: 0.4rem; }
 .sent time { color: var(--muted); font-size: 16px; margin-right: 0.6rem; font-variant-numeric: tabular-nums; }
+
+h3 { font-size: 1.05rem; margin: 1.25rem 0 0.5rem; }
+.keys { display: grid; grid-template-columns: max-content 1fr; gap: 0.4rem 0.8rem; margin: 0; }
+.keys dd { margin: 0; }
+input[type="number"] {
+  width: 6rem;
+  padding: 0.55rem 0.7rem;
+  font: inherit;
+  color: var(--text);
+  background: #000;
+  border: 2px solid var(--border);
+  border-radius: 8px;
+}
+button.secondary { background: transparent; color: var(--text); border-color: var(--border); }
+button.secondary:disabled { color: var(--muted); }
+.notice {
+  background: #2e2600;
+  border: 2px solid var(--warn);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  font-weight: 600;
+}

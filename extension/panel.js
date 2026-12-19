@@ -4,6 +4,7 @@ import { SignSpeakClient } from "./lib/signspeak.js";
 import { loadSettings, saveSettings } from "./lib/settings.js";
 import { ReviewQueue, SentenceSplitter } from "./lib/review-queue.js";
 import { checkTokenUrl } from "./lib/zoom.js";
+import { Transcript, exportFileName } from "./lib/transcript.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -11,13 +12,20 @@ let settings;
 let cameraStream = null;
 let client = null;
 let connectedAt = null;
-let inputSeconds = 0;
+let inputSeconds = 0; // this Sign-Speak session (usage.update is a running total)
+let usedBefore = 0; // earlier sessions since the panel opened
+let recognizingSince = null;
+let lastActivityAt = Date.now(); // new text, signing, or a key press
+let lastToggleAt = 0;
+let lastPartial = "";
 
 const queue = new ReviewQueue();
 const splitter = new SentenceSplitter();
-const sent = []; // { text, original, confidence, segmentId, seq, sentAt }
+let transcript = new Transcript();
 let editingId = null;
 let sending = false;
+
+const TITLE = document.title;
 
 const STATUS_TEXT = {
   idle: ["Not connected", ""],
@@ -63,6 +71,9 @@ async function init() {
   $("disconnect").addEventListener("click", () => client?.disconnect());
   $("start").addEventListener("click", () => client?.start());
   $("stop").addEventListener("click", () => client?.stop());
+  $("export-txt").addEventListener("click", () => exportTranscript("txt"));
+  $("export-srt").addEventListener("click", () => exportTranscript("srt"));
+  $("clear-transcript").addEventListener("click", clearTranscript);
   $("settings-form").addEventListener("submit", onSaveSettings);
   $("zoom-form").addEventListener("submit", onSaveZoomToken);
   $("zoom-test").addEventListener("click", sendTestCaption);
@@ -76,9 +87,14 @@ async function init() {
   });
   renderQueue();
 
+  const stored = await chrome.storage.local.get("transcript");
+  transcript = new Transcript(stored.transcript ?? []);
+  renderTranscript();
+
   // Hang up if the tab closes, so the session doesn't keep running.
   window.addEventListener("pagehide", () => client?.disconnect());
   setInterval(renderUsage, 1000);
+  setInterval(checkIdle, 5000);
   renderStatus({ state: "idle" });
 }
 
@@ -149,6 +165,8 @@ async function connect() {
   client.on("status", renderStatus);
   client.on("recognizing", renderRecognizing);
   client.on("partial", (partial) => {
+    if (partial.text !== lastPartial) lastActivityAt = Date.now();
+    lastPartial = partial.text;
     $("partial").textContent = partial.text;
     enqueue(splitter.fromDelta(partial));
   });
@@ -161,6 +179,7 @@ async function connect() {
     el.hidden = false;
     el.dataset.state = state;
     el.textContent = state === "signing" ? "Signing" : "Idle";
+    if (state === "signing") lastActivityAt = Date.now();
   });
   client.on("usage", (u) => {
     inputSeconds = u.inputSeconds;
@@ -172,7 +191,9 @@ async function connect() {
   });
   client.on("event", (e) => log("event", e));
 
+  usedBefore += inputSeconds;
   inputSeconds = 0;
+  lastActivityAt = Date.now();
   await client.connect(cameraStream);
 }
 
@@ -200,9 +221,41 @@ function renderStatus({ state, queuePosition, reason }) {
 }
 
 function renderRecognizing(on) {
-  const pill = $("recognizing");
-  pill.textContent = on ? "● Recognition running" : "Recognition off";
-  pill.dataset.tone = on ? "live" : "";
+  recognizingSince = on ? Date.now() : null;
+  if (on) lastActivityAt = Date.now();
+  renderUsage();
+}
+
+/** Space: start recognition, or stop it to finish the sentence. */
+function toggleRecognition() {
+  if (!client || client.state !== "admitted") {
+    showNotice("Connect first, then press Space to start recognition.");
+    return;
+  }
+  const now = Date.now();
+  if (now - lastToggleAt < 400) return; // ignore a double tap before the server answers
+  lastToggleAt = now;
+  if (client.recognizing) client.stop();
+  else client.start();
+}
+
+/**
+ * Credits are only used while recognition runs, so stop it after the idle
+ * timeout. With sign activity detection on, connected minutes are billed too,
+ * so also hang up when idle and not recognizing.
+ */
+function checkIdle() {
+  if (!client) return;
+  const minutes = settings.idleTimeoutMinutes;
+  if (Date.now() - lastActivityAt < minutes * 60_000) return;
+  if (client.recognizing) {
+    client.stop();
+    lastActivityAt = Date.now();
+    showNotice(`Recognition stopped: nothing new was recognized for ${minutes} min. Press Space to start again.`);
+  } else if (settings.signActivityDetection && client.state === "admitted") {
+    client.disconnect();
+    showNotice(`Disconnected after ${minutes} min idle (sign activity detection is billed per connected minute).`);
+  }
 }
 
 // --- review queue -------------------------------------------------------------
@@ -216,7 +269,11 @@ function onShortcut(event) {
   if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
   // Never while typing, and never steal Enter from a focused control.
   if (event.target.closest?.("input, textarea, select, button, a[href], summary, [contenteditable]")) return;
-  if (event.key === "Enter") {
+  lastActivityAt = Date.now();
+  if (event.key === " ") {
+    event.preventDefault(); // don't scroll
+    if (!event.repeat) toggleRecognition();
+  } else if (event.key === "Enter") {
     event.preventDefault();
     sendTop();
   } else if (event.key === "Escape") {
@@ -241,8 +298,15 @@ async function sendTop() {
   sending = false;
   if (result.ok) {
     hideError();
-    sent.push({ text: item.text, original: item.original, confidence: item.confidence, segmentId: item.segmentId, seq: result.seq, sentAt: new Date() });
-    renderSent();
+    transcript.add({
+      text: item.text,
+      original: item.original,
+      confidence: item.confidence,
+      segmentId: item.segmentId,
+      seq: result.seq,
+    });
+    await chrome.storage.local.set({ transcript: transcript.toJSON() });
+    renderTranscript();
     setZoomStatus(`Sent caption #${result.seq}.`, "ok");
   } else {
     queue.restoreTop(item);
@@ -353,14 +417,37 @@ function editor(item) {
   return [area, buttons];
 }
 
-function renderSent() {
-  const last = sent[sent.length - 1];
-  const li = document.createElement("li");
-  const time = document.createElement("time");
-  time.dateTime = last.sentAt.toISOString();
-  time.textContent = last.sentAt.toLocaleTimeString();
-  li.append(time, last.text);
-  $("sent").append(li);
+// --- transcript ---------------------------------------------------------------
+
+function renderTranscript() {
+  $("sent").replaceChildren(
+    ...transcript.entries.map((e) => {
+      const li = document.createElement("li");
+      const time = document.createElement("time");
+      time.dateTime = e.sentAt;
+      time.textContent = new Date(e.sentAt).toLocaleTimeString();
+      li.append(time, e.text);
+      return li;
+    }),
+  );
+  const empty = transcript.size === 0;
+  $("sent-empty").hidden = !empty;
+  for (const id of ["export-txt", "export-srt", "clear-transcript"]) $(id).disabled = empty;
+}
+
+function exportTranscript(ext) {
+  const text = ext === "srt" ? transcript.toSrt() : transcript.toTxt();
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+  const a = Object.assign(document.createElement("a"), { href: url, download: exportFileName(ext) });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+async function clearTranscript() {
+  if (!confirm(`Clear all ${transcript.size} captions from the transcript? Export it first if you need it.`)) return;
+  transcript.clear();
+  await chrome.storage.local.set({ transcript: [] });
+  renderTranscript();
 }
 
 // --- Zoom ---------------------------------------------------------------------
@@ -396,9 +483,27 @@ function setZoomStatus(text, tone) {
 }
 
 function renderUsage() {
-  const secs = connectedAt ? Math.floor((Date.now() - connectedAt) / 1000) : 0;
-  const mmss = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
-  $("usage").textContent = `Recognized ${inputSeconds.toFixed(1)} s · Connected ${mmss}`;
+  const connected = connectedAt ? (Date.now() - connectedAt) / 1000 : 0;
+  $("usage").textContent = `Recognition used ${mmss(usedBefore + inputSeconds)} · Connected ${mmss(connected)}`;
+
+  // Only the label is a live region; the per-second timer is not announced.
+  const pill = $("recognizing");
+  const label = recognizingSince ? "● Recognition running" : "Recognition off";
+  if ($("recognizing-label").textContent !== label) $("recognizing-label").textContent = label;
+  pill.dataset.tone = recognizingSince ? "live" : "";
+  if (recognizingSince) {
+    const running = mmss((Date.now() - recognizingSince) / 1000);
+    $("recognizing-time").textContent = ` ${running}`;
+    document.title = `● Recognizing ${running} · ${TITLE}`;
+  } else {
+    $("recognizing-time").textContent = "";
+    document.title = TITLE;
+  }
+}
+
+function mmss(seconds) {
+  const s = Math.floor(seconds);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
 // --- settings -----------------------------------------------------------------
@@ -411,6 +516,7 @@ function fillSettingsForm() {
   $("audioMode").value = settings.audioMode;
   $("continuous").checked = settings.continuous;
   $("zoomTokenUrl").value = settings.zoomTokenUrl;
+  $("idleTimeoutMinutes").value = settings.idleTimeoutMinutes;
 }
 
 async function onSaveSettings(event) {
@@ -423,10 +529,12 @@ async function onSaveSettings(event) {
     autotrigger: sad && $("autotrigger").checked,
     audioMode: $("audioMode").value,
     continuous: $("continuous").checked,
+    idleTimeoutMinutes: clamp(Math.round(Number($("idleTimeoutMinutes").value)) || 3, 1, 30),
   };
   await saveSettings(next);
   Object.assign(settings, next);
   $("autotrigger").checked = next.autotrigger;
+  $("idleTimeoutMinutes").value = next.idleTimeoutMinutes;
   $("settings-saved").textContent = "Saved.";
   setTimeout(() => ($("settings-saved").textContent = ""), 3000);
 }
@@ -440,6 +548,16 @@ function describeError(err) {
   return `${err.code ?? "Error"}${status}: ${err.message ?? ""}`;
 }
 
+function clamp(n, lo, hi) {
+  return Math.min(hi, Math.max(lo, n));
+}
+
+function showNotice(text) {
+  const el = $("notice");
+  el.textContent = text;
+  el.hidden = false;
+}
+
 function showError(text) {
   const el = $("error");
   el.textContent = text;
@@ -448,6 +566,7 @@ function showError(text) {
 
 function hideError() {
   $("error").hidden = true;
+  $("notice").hidden = true;
 }
 
 function log(kind, data) {

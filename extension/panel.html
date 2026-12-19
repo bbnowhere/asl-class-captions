@@ -12,12 +12,13 @@
     <h1>ASL Class Captions</h1>
     <div class="indicators">
       <div id="status" class="pill" role="status" aria-live="polite">Not connected</div>
-      <div id="recognizing" class="pill" role="status" aria-live="polite">Recognition off</div>
-      <div id="usage" class="usage" aria-label="Usage this session">Recognized 0.0 s · Connected 0:00</div>
+      <div id="recognizing" class="pill"><span id="recognizing-label" role="status" aria-live="polite">Recognition off</span><span id="recognizing-time"></span></div>
+      <div id="usage" class="usage">Recognition used 0:00 · Connected 0:00</div>
     </div>
   </header>
 
   <p id="error" class="error" role="alert" hidden></p>
+  <p id="notice" class="notice" role="status" aria-live="polite" hidden></p>
 
   <main class="layout">
     <div class="col">
@@ -48,9 +49,16 @@
         <div class="buttons">
           <button id="connect" type="button" aria-label="Connect to Sign-Speak">Connect</button>
           <button id="disconnect" type="button" aria-label="Disconnect from Sign-Speak" disabled>Disconnect</button>
-          <button id="start" type="button" aria-label="Start recognition" disabled>Start recognition</button>
-          <button id="stop" type="button" aria-label="Stop recognition" disabled>Stop recognition</button>
+          <button id="start" type="button" aria-label="Start recognition (Space)" disabled>Start (Space)</button>
+          <button id="stop" type="button" aria-label="Stop recognition and finish the sentence (Space)" disabled>Stop (Space)</button>
         </div>
+        <h3>Keyboard</h3>
+        <dl class="keys">
+          <dt><kbd>Space</kbd></dt><dd>Start recognition; press again to finish the sentence</dd>
+          <dt><kbd>Enter</kbd></dt><dd>Send the top sentence to Zoom</dd>
+          <dt><kbd>Esc</kbd></dt><dd>Discard the top sentence</dd>
+        </dl>
+        <p class="hint">Shortcuts pause while you type in a field. Recognition stops by itself after the idle time set in Settings.</p>
       </section>
     </div>
 
@@ -72,8 +80,14 @@
       <ol id="queue" class="queue" aria-labelledby="queue-heading" aria-live="polite" aria-relevant="additions"></ol>
       <p id="queue-empty" class="hint">No sentences waiting.</p>
 
-      <h2 id="sent-heading">Sent to Zoom</h2>
+      <h2 id="sent-heading">Transcript (sent to Zoom)</h2>
+      <div class="buttons">
+        <button id="export-txt" type="button" aria-label="Export the transcript as a text file" disabled>Export .txt</button>
+        <button id="export-srt" type="button" aria-label="Export the transcript as SRT subtitles" disabled>Export .srt</button>
+        <button id="clear-transcript" type="button" class="secondary" aria-label="Clear the transcript" disabled>Clear</button>
+      </div>
       <ol id="sent" class="sent" aria-labelledby="sent-heading"></ol>
+      <p id="sent-empty" class="hint">Nothing sent yet. The transcript is kept until you clear it.</p>
     </section>
   </main>
 
@@ -94,6 +108,9 @@
         <input id="autotrigger" name="autotrigger" type="checkbox">
         Start and stop recognition automatically when I sign (needs sign activity detection)
       </label>
+
+      <label for="idleTimeoutMinutes">Stop recognition after this many idle minutes</label>
+      <input id="idleTimeoutMinutes" name="idleTimeoutMinutes" type="number" min="1" max="30" step="1" inputmode="numeric">
 
       <label class="check">
         <input id="continuous" name="continuous" type="checkbox">

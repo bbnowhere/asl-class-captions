@@ -4,23 +4,35 @@
 //
 // Usage: node scripts/e2e-panel.mjs        (needs google-chrome on PATH; CHROME=... to override)
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const extDir = fileURLToPath(new URL("../extension", import.meta.url));
 const profile = mkdtempSync(join(tmpdir(), "asl-captions-e2e-"));
+// Port 0: Chrome picks a free port and writes it to DevToolsActivePort.
+// detached: Chrome runs in its own process group, so it can all be stopped.
 const chrome = spawn(process.env.CHROME ?? "google-chrome", [
-  "--headless=new", "--remote-debugging-port=9334", `--user-data-dir=${profile}`,
+  "--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`,
   "--enable-unsafe-extension-debugging", "--use-fake-device-for-media-stream",
   "--use-fake-ui-for-media-stream", "--no-first-run", "about:blank",
-], { stdio: "ignore" });
+], { stdio: "ignore", detached: true });
+const stopChrome = () => {
+  try { process.kill(-chrome.pid, "SIGKILL"); } catch { /* already gone */ }
+};
+process.on("exit", stopChrome);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let version;
-for (let i = 0; i < 50 && !version; i++) {
-  try { version = await (await fetch("http://127.0.0.1:9334/json/version")).json(); } catch { await sleep(200); }
+for (let i = 0; i < 100 && !version; i++) {
+  try {
+    const port = readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0];
+    version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+  } catch {
+    await sleep(100);
+  }
 }
+if (!version) throw new Error("Chrome did not start");
 const ws = new WebSocket(version.webSocketDebuggerUrl);
 await new Promise((r) => ws.addEventListener("open", r));
 let id = 0; const pending = new Map(); const events = []; const zoomHits = [];
@@ -44,12 +56,21 @@ const extId = (await send("Extensions.loadUnpacked", { path: extDir })).result.i
 const PANEL = `chrome-extension://${extId}/panel.html`;
 
 // Intercept Zoom requests from the service worker.
-const sw = (await send("Target.getTargets")).result.targetInfos.find((t) => t.type === "service_worker" && t.url.includes(extId));
+let sw;
+for (let i = 0; i < 50 && !sw; i++) {
+  sw = (await send("Target.getTargets")).result.targetInfos.find((t) => t.type === "service_worker" && t.url.includes(extId));
+  if (!sw) await sleep(100);
+}
+if (!sw) throw new Error("extension service worker did not start");
 const { result: { sessionId: swSession } } = await send("Target.attachToTarget", { targetId: sw.targetId, flatten: true });
 await send("Fetch.enable", { patterns: [{ urlPattern: "https://wmcc.zoom.us/*" }] }, swSession);
 
 const FAKES = `
 (() => {
+  const realNow = Date.now;
+  let offset = 0;
+  Date.now = () => realNow.call(Date) + offset;
+  window.__advance = (ms) => { offset += ms; };
   const realFetch = window.fetch.bind(window);
   window.fetch = async (url, init = {}) => {
     url = String(url);
@@ -85,7 +106,7 @@ const js = async (expr) => {
   return r.result.result.value;
 };
 const key = async (k) => {
-  const code = { Enter: 13, Escape: 27 }[k];
+  const code = { Enter: 13, Escape: 27, " ": 32 }[k];
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: k, code: k, windowsVirtualKeyCode: code }, sessionId);
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: k, code: k, windowsVirtualKeyCode: code }, sessionId);
   await sleep(300);
@@ -164,15 +185,60 @@ zoomStatus = 200;
 await js(`chrome.runtime.sendMessage({ type: "zoom.send", tokenUrl: "https://wmcc.zoom.us/closedcaption?id=FAKE&signature=a%2Fb", text: "after reload" })`);
 check("seq continues (4)", zoomHits[3]?.url.includes("seq=4&"), zoomHits[3]?.url);
 
+// Space toggles recognition.
+await js(`__deliver({ type: "slr.stopped" }); document.activeElement.blur(); __dc.sent.length = 0`);
+await key(" ");
+check("Space sends slr.start", (await js(`__dc.sent.map(e => e.type).join()`)) === "slr.start");
+await js(`__deliver({ type: "slr.started" })`);
+await sleep(1100);
+check("running timer in pill", /Recognition running 0:0\d/.test(await js(`document.getElementById("recognizing").textContent`)));
+check("tab title shows recognizing", (await js(`document.title`)).startsWith("● Recognizing"));
+await sleep(400);
+await key(" ");
+check("Space again sends slr.stop", (await js(`__dc.sent.map(e => e.type).join()`)) === "slr.start,slr.stop");
+await js(`__deliver({ type: "slr.stopped" })`);
+check("indicator off", (await js(`document.getElementById("recognizing").textContent`)) === "Recognition off");
+
+// Idle auto-stop: recognition running, then 4 minutes with no new text.
+await js(`__dc.sent.length = 0; document.getElementById("start").click(); __deliver({ type: "slr.started" }); __advance(4 * 60_000)`);
+await sleep(5500);
+check("idle auto-stop sends slr.stop", (await js(`__dc.sent.map(e => e.type).join()`)) === "slr.start,slr.stop");
+check("idle notice shown", (await js(`document.getElementById("notice").textContent`)).includes("Recognition stopped"));
+await js(`__deliver({ type: "slr.stopped" })`);
+
+await js(`__deliver({ type: "usage.update", usage: { input_seconds: 65 } })`);
+check("usage shows minutes", (await js(`document.getElementById("usage").textContent`)).startsWith("Recognition used 1:05"));
+
 await js(`document.getElementById("disconnect").click()`);
 await sleep(300);
 check("disconnected", (await js(`document.getElementById("status").textContent`)) === "Disconnected");
+
+// Transcript survives a reload and exports.
+check("transcript has the 2 captions sent from the panel", (await js(`document.querySelectorAll("#sent li").length`)) === 2);
+await send("Page.reload", {}, sessionId);
+await sleep(1500);
+check("transcript kept after reload", (await js(`document.querySelectorAll("#sent li").length`)) === 2);
+const dl = join(profile, "downloads");
+await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+await js(`document.getElementById("export-srt").click()`);
+await js(`document.getElementById("export-txt").click()`);
+await sleep(1500);
+const files = (() => { try { return readdirSync(dl); } catch { return []; } })();
+const srtFile = files.find((f) => f.endsWith(".srt"));
+const srt = srtFile ? readFileSync(join(dl, srtFile), "utf8") : "";
+check("SRT export", /^1\n00:00:00,000 --> 00:00:0\d,\d{3}\nHello!\n\n2\n/.test(srt), JSON.stringify(srt.slice(0, 120)));
+check("TXT export", files.some((f) => f.endsWith(".txt")), files.join());
+
+// Accessibility basics.
+check("every button has an aria-label", (await js(`[...document.querySelectorAll("button")].every(b => b.getAttribute("aria-label"))`)));
+check("live text at least 28px", (await js(`parseFloat(getComputedStyle(document.getElementById("partial")).fontSize)`)) >= 28);
+check("form fields are labelled", (await js(`[...document.querySelectorAll("input, select, textarea")].every(el => el.labels?.length || el.getAttribute("aria-label"))`)));
 
 const problems = events.filter((e) => e.method === "Runtime.exceptionThrown" ||
   (e.method === "Runtime.consoleAPICalled" && e.params.type === "error"));
 check("no console errors", problems.length === 0, JSON.stringify(problems.map((p) => p.params)).slice(0, 500));
 ws.close();
-chrome.kill();
+stopChrome();
 await sleep(500);
 rmSync(profile, { recursive: true, force: true });
 console.log(failures ? `\n${failures} check(s) failed` : "\nAll checks passed");
