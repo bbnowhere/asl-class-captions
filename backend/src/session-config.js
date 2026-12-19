@@ -15,6 +15,8 @@ export const DEFAULT_OPTIONS = Object.freeze({
   // Off by default: sign activity detection is billed per connected minute.
   sign_activity_detection: false,
   autotrigger: false,
+  // Preview: segments become final while signing continues.
+  continuous: false,
 });
 
 const RULES = {
@@ -25,6 +27,9 @@ const RULES = {
     typeof v === "number" && v > 0 && v <= 30 ? null : "must be a number above 0 and at most 30",
   sign_activity_detection: (v) => (typeof v === "boolean" ? null : "must be true or false"),
   autotrigger: (v) => (typeof v === "boolean" ? null : "must be true or false"),
+  continuous: (v) => (typeof v === "boolean" ? null : "must be true or false"),
+  eagerness: (v) =>
+    ["eager", "balanced", "patient"].includes(v) ? null : "must be eager, balanced or patient",
 };
 
 export class ConfigError extends Error {
@@ -57,6 +62,9 @@ export function buildSessionRequest(input) {
   if (opts.autotrigger && !opts.sign_activity_detection) {
     throw new ConfigError("autotrigger", "autotrigger needs sign_activity_detection: true");
   }
+  if (opts.eagerness !== undefined && !opts.continuous) {
+    throw new ConfigError("eagerness", "eagerness needs continuous: true");
+  }
 
   const slr = {
     model: FINAL_MODEL,
@@ -67,6 +75,11 @@ export function buildSessionRequest(input) {
   if (opts.sign_activity_detection) {
     slr.sign_activity_detection = { enabled: true, autotrigger: opts.autotrigger };
     betas.push("sign-activity-detection");
+  }
+  if (opts.continuous) {
+    slr.continuous = true;
+    if (opts.eagerness) slr.eagerness = opts.eagerness;
+    betas.push("slr-continuous");
   }
 
   return {

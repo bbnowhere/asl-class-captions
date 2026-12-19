@@ -1,7 +1,9 @@
-// Teacher panel. Step 3: camera preview -> Sign-Speak -> live and finished text.
+// Teacher panel: camera -> Sign-Speak -> review queue -> Zoom captions.
 
 import { SignSpeakClient } from "./lib/signspeak.js";
 import { loadSettings, saveSettings } from "./lib/settings.js";
+import { ReviewQueue, SentenceSplitter } from "./lib/review-queue.js";
+import { checkTokenUrl } from "./lib/zoom.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -10,6 +12,12 @@ let cameraStream = null;
 let client = null;
 let connectedAt = null;
 let inputSeconds = 0;
+
+const queue = new ReviewQueue();
+const splitter = new SentenceSplitter();
+const sent = []; // { text, original, confidence, segmentId, seq, sentAt }
+let editingId = null;
+let sending = false;
 
 const STATUS_TEXT = {
   idle: ["Not connected", ""],
@@ -56,6 +64,17 @@ async function init() {
   $("start").addEventListener("click", () => client?.start());
   $("stop").addEventListener("click", () => client?.stop());
   $("settings-form").addEventListener("submit", onSaveSettings);
+  $("zoom-form").addEventListener("submit", onSaveZoomToken);
+  $("zoom-test").addEventListener("click", sendTestCaption);
+  $("send-top").addEventListener("click", sendTop);
+  $("discard-top").addEventListener("click", discardTop);
+  document.addEventListener("keydown", onShortcut);
+  // A mouse click leaves focus on the button, which would swallow Enter/Esc.
+  // Drop it after mouse clicks only (keyboard activation has detail 0).
+  document.addEventListener("click", (e) => {
+    if (e.detail > 0) e.target.closest?.("button, summary")?.blur();
+  });
+  renderQueue();
 
   // Hang up if the tab closes, so the session doesn't keep running.
   window.addEventListener("pagehide", () => client?.disconnect());
@@ -115,6 +134,7 @@ async function connect() {
   }
 
   const sessionOptions = { fps: 15 };
+  if (settings.continuous) sessionOptions.continuous = true;
   if (settings.signActivityDetection) {
     sessionOptions.sign_activity_detection = true;
     sessionOptions.autotrigger = settings.autotrigger;
@@ -128,10 +148,14 @@ async function connect() {
 
   client.on("status", renderStatus);
   client.on("recognizing", renderRecognizing);
-  client.on("partial", ({ text }) => {
-    $("partial").textContent = text;
+  client.on("partial", (partial) => {
+    $("partial").textContent = partial.text;
+    enqueue(splitter.fromDelta(partial));
   });
-  client.on("final", addFinal);
+  client.on("final", (final) => {
+    $("partial").textContent = "";
+    enqueue(splitter.fromDone(final));
+  });
   client.on("activity", ({ state }) => {
     const el = $("activity");
     el.hidden = false;
@@ -181,17 +205,194 @@ function renderRecognizing(on) {
   pill.dataset.tone = on ? "live" : "";
 }
 
-function addFinal({ text, confidence }) {
-  $("partial").textContent = "";
-  const li = document.createElement("li");
-  li.textContent = text;
-  if (typeof confidence === "number") {
-    const score = document.createElement("span");
-    score.className = "score";
-    score.textContent = `score ${confidence.toFixed(2)}`;
-    li.append(score);
+// --- review queue -------------------------------------------------------------
+
+function enqueue(sentences) {
+  for (const s of sentences) queue.add(s);
+  if (sentences.length) renderQueue();
+}
+
+function onShortcut(event) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
+  // Never while typing, and never steal Enter from a focused control.
+  if (event.target.closest?.("input, textarea, select, button, a[href], summary, [contenteditable]")) return;
+  if (event.key === "Enter") {
+    event.preventDefault();
+    sendTop();
+  } else if (event.key === "Escape") {
+    event.preventDefault();
+    discardTop();
   }
-  $("finals").append(li);
+}
+
+async function sendTop() {
+  if (sending || editingId !== null) return;
+  if (!queue.size) return;
+  if (!settings.zoomTokenUrl) {
+    showError("Paste the Zoom API token in the Zoom captions section first.");
+    $("zoomTokenUrl").focus();
+    return;
+  }
+  const item = queue.takeTop();
+  sending = true;
+  renderQueue(item);
+  setZoomStatus("Sending…", "");
+  const result = await sendToZoom(item.text);
+  sending = false;
+  if (result.ok) {
+    hideError();
+    sent.push({ text: item.text, original: item.original, confidence: item.confidence, segmentId: item.segmentId, seq: result.seq, sentAt: new Date() });
+    renderSent();
+    setZoomStatus(`Sent caption #${result.seq}.`, "ok");
+  } else {
+    queue.restoreTop(item);
+    setZoomStatus(result.message, "bad");
+    showError(result.message);
+  }
+  renderQueue();
+}
+
+function discardTop() {
+  if (sending || editingId !== null) return;
+  if (queue.takeTop()) renderQueue();
+}
+
+async function sendToZoom(text) {
+  try {
+    const reply = await chrome.runtime.sendMessage({ type: "zoom.send", tokenUrl: settings.zoomTokenUrl, text });
+    return reply ?? { ok: false, message: "No reply from the extension's background worker." };
+  } catch (err) {
+    return { ok: false, message: `Couldn't send: ${err.message}` };
+  }
+}
+
+/** @param {object} [inFlight] the item being sent, shown dimmed on top */
+function renderQueue(inFlight = null) {
+  const list = $("queue");
+  const items = inFlight ? [inFlight, ...queue.items] : queue.items;
+  list.replaceChildren(...items.map((item, i) => queueItem(item, i === 0, item === inFlight)));
+  $("queue-empty").hidden = items.length > 0;
+  $("send-top").disabled = sending || !queue.size;
+  $("discard-top").disabled = sending || !queue.size;
+  if (editingId !== null) list.querySelector("textarea")?.focus();
+}
+
+function queueItem(item, isTop, isSending) {
+  const li = document.createElement("li");
+  li.classList.toggle("top", isTop);
+  li.classList.toggle("sending", isSending);
+  if (isTop) {
+    const badge = document.createElement("span");
+    badge.className = "badge";
+    badge.textContent = isSending ? "Sending…" : "Next";
+    li.append(badge);
+  }
+
+  if (item.id === editingId) {
+    li.append(...editor(item));
+    return li;
+  }
+
+  const text = document.createElement("button");
+  text.type = "button";
+  text.className = "item-text";
+  text.textContent = item.text;
+  text.setAttribute("aria-label", `Edit: ${item.text}`);
+  text.disabled = isSending;
+  text.addEventListener("click", () => {
+    editingId = item.id;
+    renderQueue();
+  });
+  li.append(text);
+
+  const meta = [];
+  if (typeof item.confidence === "number") meta.push(`score ${item.confidence.toFixed(2)}`);
+  if (item.edited) meta.push("edited");
+  if (meta.length) {
+    const m = document.createElement("div");
+    m.className = "meta";
+    m.textContent = meta.join(" · ");
+    li.append(m);
+  }
+  return li;
+}
+
+function editor(item) {
+  const area = document.createElement("textarea");
+  area.value = item.text;
+  area.rows = 2;
+  area.setAttribute("aria-label", "Edit sentence. Enter saves, Escape cancels.");
+  const save = () => {
+    queue.edit(item.id, area.value);
+    editingId = null;
+    renderQueue();
+  };
+  const cancel = () => {
+    editingId = null;
+    renderQueue();
+  };
+  area.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      save();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      cancel();
+    }
+  });
+
+  const buttons = document.createElement("div");
+  buttons.className = "buttons";
+  const saveBtn = Object.assign(document.createElement("button"), { type: "button", textContent: "Save" });
+  saveBtn.setAttribute("aria-label", "Save the edited sentence");
+  saveBtn.addEventListener("click", save);
+  const cancelBtn = Object.assign(document.createElement("button"), { type: "button", textContent: "Cancel" });
+  cancelBtn.setAttribute("aria-label", "Cancel editing");
+  cancelBtn.addEventListener("click", cancel);
+  buttons.append(saveBtn, cancelBtn);
+  return [area, buttons];
+}
+
+function renderSent() {
+  const last = sent[sent.length - 1];
+  const li = document.createElement("li");
+  const time = document.createElement("time");
+  time.dateTime = last.sentAt.toISOString();
+  time.textContent = last.sentAt.toLocaleTimeString();
+  li.append(time, last.text);
+  $("sent").append(li);
+}
+
+// --- Zoom ---------------------------------------------------------------------
+
+async function onSaveZoomToken(event) {
+  event?.preventDefault();
+  const zoomTokenUrl = $("zoomTokenUrl").value.trim();
+  const problem = checkTokenUrl(zoomTokenUrl);
+  if (problem) {
+    setZoomStatus(problem, "bad");
+    return false;
+  }
+  await saveSettings({ zoomTokenUrl });
+  settings.zoomTokenUrl = zoomTokenUrl;
+  setZoomStatus("Token saved.", "ok");
+  return true;
+}
+
+async function sendTestCaption() {
+  if (!(await onSaveZoomToken())) return;
+  setZoomStatus("Sending a test caption…", "");
+  const result = await sendToZoom("ASL Class Captions: test caption");
+  setZoomStatus(
+    result.ok ? `Test caption sent (#${result.seq}). Check Zoom's captions.` : result.message,
+    result.ok ? "ok" : "bad",
+  );
+}
+
+function setZoomStatus(text, tone) {
+  const el = $("zoom-status");
+  el.textContent = text;
+  el.dataset.tone = tone;
 }
 
 function renderUsage() {
@@ -208,6 +409,8 @@ function fillSettingsForm() {
   $("signActivityDetection").checked = settings.signActivityDetection;
   $("autotrigger").checked = settings.autotrigger;
   $("audioMode").value = settings.audioMode;
+  $("continuous").checked = settings.continuous;
+  $("zoomTokenUrl").value = settings.zoomTokenUrl;
 }
 
 async function onSaveSettings(event) {
@@ -219,6 +422,7 @@ async function onSaveSettings(event) {
     signActivityDetection: sad,
     autotrigger: sad && $("autotrigger").checked,
     audioMode: $("audioMode").value,
+    continuous: $("continuous").checked,
   };
   await saveSettings(next);
   Object.assign(settings, next);

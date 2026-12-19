@@ -10,6 +10,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   // Sign activity detection is billed per connected minute, so it is opt-in.
   signActivityDetection: false,
   autotrigger: false,
+  // Continuous recognition (Sign-Speak preview): sentences finish while you keep signing.
+  continuous: false,
   // How to fill the audio section Sign-Speak requires before video.
   audioMode: "transceiver", // transceiver | recvonly | mic
 });

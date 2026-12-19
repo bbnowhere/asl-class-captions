@@ -1,7 +1,18 @@
-// Service worker. Opens the teacher panel in a normal tab (popups close when
-// they lose focus). The Zoom caption sender is added in step 4.
+// Service worker.
+// 1. Opens the teacher panel in a normal tab (popups close when they lose focus).
+// 2. Sends captions to Zoom. The POST runs here, with host permission for
+//    wmcc.zoom.us, so it isn't subject to CORS.
+//
+// Message from the panel: { type: "zoom.send", tokenUrl, text }
+// Reply: { ok, status, seq, code?, message? }  (see lib/zoom.js)
+
+import { SeqCounter, sendCaption } from "./lib/zoom.js";
 
 const PANEL_URL = chrome.runtime.getURL("panel.html");
+const counter = new SeqCounter(chrome.storage.local);
+
+// Send one caption at a time, in the order the panel asked.
+let sending = Promise.resolve();
 
 chrome.action.onClicked.addListener(async () => {
   const [existing] = await chrome.runtime.getContexts({
@@ -14,4 +25,14 @@ chrome.action.onClicked.addListener(async () => {
   } else {
     await chrome.tabs.create({ url: PANEL_URL });
   }
+});
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (sender.id !== chrome.runtime.id || message?.type !== "zoom.send") return false;
+  const job = sending.then(() => sendCaption({ tokenUrl: message.tokenUrl, text: message.text, counter }));
+  sending = job.catch(() => {});
+  job.then(sendResponse, (err) =>
+    sendResponse({ ok: false, status: 0, seq: 0, code: "internal", message: String(err?.message ?? err) }),
+  );
+  return true; // reply asynchronously
 });

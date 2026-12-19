@@ -20,26 +20,60 @@
   <p id="error" class="error" role="alert" hidden></p>
 
   <main class="layout">
-    <section class="card" aria-labelledby="camera-heading">
-      <h2 id="camera-heading">Camera</h2>
-      <video id="preview" autoplay muted playsinline aria-label="Camera preview"></video>
-      <label for="camera">Camera</label>
-      <select id="camera" aria-label="Camera"></select>
-      <div class="buttons">
-        <button id="connect" type="button" aria-label="Connect to Sign-Speak">Connect</button>
-        <button id="disconnect" type="button" aria-label="Disconnect from Sign-Speak" disabled>Disconnect</button>
-        <button id="start" type="button" aria-label="Start recognition" disabled>Start recognition</button>
-        <button id="stop" type="button" aria-label="Stop recognition" disabled>Stop recognition</button>
-      </div>
-    </section>
+    <div class="col">
+      <section class="card" aria-labelledby="zoom-heading">
+        <h2 id="zoom-heading">Zoom captions</h2>
+        <p class="hint">
+          In Zoom (as host): Captions &rarr; set up a third-party captioning service &rarr; Copy the API token.
+          Turn <strong>off</strong> Zoom's automatic captions, or Zoom refuses these captions (403).
+          A new meeting needs a new token.
+        </p>
+        <form id="zoom-form">
+          <label for="zoomTokenUrl">Zoom API token URL</label>
+          <input id="zoomTokenUrl" type="url" autocomplete="off" spellcheck="false"
+                 placeholder="https://wmcc.zoom.us/closedcaption?id=...">
+          <div class="buttons">
+            <button type="submit" aria-label="Save the Zoom token">Save token</button>
+            <button id="zoom-test" type="button" aria-label="Send a test caption to Zoom">Send test caption</button>
+          </div>
+          <p id="zoom-status" class="zoom-status" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+  
+      <section class="card" aria-labelledby="camera-heading">
+        <h2 id="camera-heading">Camera</h2>
+        <video id="preview" autoplay muted playsinline aria-label="Camera preview"></video>
+        <label for="camera">Camera</label>
+        <select id="camera" aria-label="Camera"></select>
+        <div class="buttons">
+          <button id="connect" type="button" aria-label="Connect to Sign-Speak">Connect</button>
+          <button id="disconnect" type="button" aria-label="Disconnect from Sign-Speak" disabled>Disconnect</button>
+          <button id="start" type="button" aria-label="Start recognition" disabled>Start recognition</button>
+          <button id="stop" type="button" aria-label="Stop recognition" disabled>Stop recognition</button>
+        </div>
+      </section>
+    </div>
 
     <section class="card live" aria-labelledby="live-heading">
       <h2 id="live-heading">Live recognition</h2>
       <div id="activity" class="activity" role="status" aria-live="polite" hidden></div>
       <!-- Updates several times a second, so it is not a live region. -->
       <p id="partial" class="partial" aria-label="Live recognized text"></p>
-      <h2 id="finals-heading">Finished sentences</h2>
-      <ol id="finals" class="finals" aria-labelledby="finals-heading" aria-live="polite"></ol>
+
+      <h2 id="queue-heading">Review queue</h2>
+      <p class="hint">
+        <kbd>Enter</kbd> sends the top sentence to Zoom. <kbd>Esc</kbd> discards it.
+        Select a sentence to edit it.
+      </p>
+      <div class="buttons">
+        <button id="send-top" type="button" aria-label="Send the top sentence to Zoom (Enter)" disabled>Send (Enter)</button>
+        <button id="discard-top" type="button" aria-label="Discard the top sentence (Esc)" disabled>Discard (Esc)</button>
+      </div>
+      <ol id="queue" class="queue" aria-labelledby="queue-heading" aria-live="polite" aria-relevant="additions"></ol>
+      <p id="queue-empty" class="hint">No sentences waiting.</p>
+
+      <h2 id="sent-heading">Sent to Zoom</h2>
+      <ol id="sent" class="sent" aria-labelledby="sent-heading"></ol>
     </section>
   </main>
 
@@ -59,6 +93,11 @@
       <label class="check">
         <input id="autotrigger" name="autotrigger" type="checkbox">
         Start and stop recognition automatically when I sign (needs sign activity detection)
+      </label>
+
+      <label class="check">
+        <input id="continuous" name="continuous" type="checkbox">
+        Continuous recognition (preview): sentences finish while I keep signing, no Stop needed
       </label>
 
       <label for="audioMode">Audio section (testing)</label>

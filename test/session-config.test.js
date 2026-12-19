@@ -60,3 +60,12 @@ test("ranges", () => {
 test("non-object input is rejected", () => {
   for (const input of [[], "x", 5, true]) assert.throws(() => buildSessionRequest(input), ConfigError);
 });
+
+test("continuous recognition adds its flag and beta name", () => {
+  const { body, betas } = buildSessionRequest({ continuous: true, eagerness: "eager", sign_activity_detection: true });
+  assert.equal(body.session.slr.continuous, true);
+  assert.equal(body.session.slr.eagerness, "eager");
+  assert.deepEqual(betas, ["sign-activity-detection", "slr-continuous"]);
+  assert.throws(() => buildSessionRequest({ eagerness: "eager" }), (e) => e.param === "eagerness");
+  assert.throws(() => buildSessionRequest({ continuous: true, eagerness: "fast" }), (e) => e.param === "eagerness");
+});
