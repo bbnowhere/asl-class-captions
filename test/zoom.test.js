@@ -21,7 +21,10 @@ test("caption URL appends seq and lang without touching the token", () => {
 test("token URL check", () => {
   assert.equal(checkTokenUrl(TOKEN), null);
   assert.match(checkTokenUrl("not a url"), /isn't a URL/);
+  assert.equal(checkTokenUrl("https://us04wmcc.zoom.us/closedcaption?id=1&ns=x&expire=108000&signature=a.b-c_d"), null);
   assert.match(checkTokenUrl("https://evil.example/closedcaption?id=1"), /wmcc\.zoom\.us/);
+  assert.match(checkTokenUrl("https://wmcc.zoom.us.evil.example/closedcaption?id=1"), /wmcc\.zoom\.us/);
+  assert.match(checkTokenUrl("https://zoom.us/closedcaption?id=1"), /wmcc\.zoom\.us/);
   assert.match(checkTokenUrl("http://wmcc.zoom.us/closedcaption?id=1"), /wmcc\.zoom\.us/);
 });
 

@@ -1,7 +1,8 @@
 // Service worker.
 // 1. Opens the teacher panel in a normal tab (popups close when they lose focus).
 // 2. Sends captions to Zoom. The POST runs here, with host permission for
-//    wmcc.zoom.us, so it isn't subject to CORS.
+//    *.zoom.us, so it isn't subject to CORS. lib/zoom.js only allows
+//    caption hosts (wmcc.zoom.us or regional ones like us04wmcc.zoom.us).
 //
 // Message from the panel: { type: "zoom.send", tokenUrl, text }
 // Reply: { ok, status, seq, code?, message? }  (see lib/zoom.js)

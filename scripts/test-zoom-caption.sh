@@ -31,8 +31,8 @@ TEXT="$2"
 if ! [[ "$SEQ" =~ ^[0-9]+$ ]]; then
   echo "seq must be a whole number, got: $SEQ" >&2; exit 2
 fi
-if [[ "$ZOOM_TOKEN_URL" != https://*.zoom.us/* ]]; then
-  echo "Warning: that doesn't look like a Zoom token URL (expected https://wmcc.zoom.us/closedcaption?...)" >&2
+if ! [[ "$ZOOM_TOKEN_URL" =~ ^https://[a-z0-9-]*wmcc\.zoom\.us/ ]]; then
+  echo "Warning: that doesn't look like a Zoom token URL (expected https://wmcc.zoom.us/... or a regional host like us04wmcc.zoom.us)" >&2
 fi
 sep='&'; [[ "$ZOOM_TOKEN_URL" == *\?* ]] || sep='?'
 URL="${ZOOM_TOKEN_URL}${sep}seq=${SEQ}&lang=en-US"

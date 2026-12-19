@@ -5,7 +5,8 @@
 // increase and must never be reused for a token, so the last seq used is
 // stored per token (in chrome.storage.local) and survives panel reloads.
 
-export const ZOOM_HOST = "wmcc.zoom.us";
+// Caption hosts are wmcc.zoom.us or a regional one such as us04wmcc.zoom.us.
+export const ZOOM_HOST_PATTERN = /^[a-z0-9-]*wmcc\.zoom\.us$/;
 const SEQ_PREFIX = "zoomSeq:";
 
 export const FORBIDDEN_TIP =
@@ -21,8 +22,8 @@ export function checkTokenUrl(tokenUrl) {
   } catch {
     return "That isn't a URL. In Zoom, use Captions > third-party CC service > Copy API token.";
   }
-  if (url.protocol !== "https:" || url.hostname !== ZOOM_HOST) {
-    return `Expected a Zoom API token URL starting with https://${ZOOM_HOST}/`;
+  if (url.protocol !== "https:" || !ZOOM_HOST_PATTERN.test(url.hostname)) {
+    return "Expected a Zoom API token URL like https://wmcc.zoom.us/closedcaption?... (regional hosts such as us04wmcc.zoom.us work too)";
   }
   return null;
 }
