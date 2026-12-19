@@ -46,7 +46,12 @@
         <h2 id="camera-heading">Camera</h2>
         <video id="preview" autoplay muted playsinline aria-label="Camera preview"></video>
         <label for="camera">Camera</label>
-        <select id="camera" aria-label="Camera"></select>
+        <select id="camera" aria-label="Camera" aria-describedby="camera-hint"></select>
+        <p id="camera-hint" class="hint">
+          Zoom shows no video while this panel uses the camera? Most webcams work in one app at a time.
+          Choose the same virtual camera in Zoom and here: <strong>Shared Webcam</strong> on Linux
+          (scripts/linux-shared-camera.sh) or <strong>OBS Virtual Camera</strong> on Windows.
+        </p>
         <div class="buttons">
           <button id="connect" type="button" aria-label="Connect to Sign-Speak">Connect</button>
           <button id="disconnect" type="button" aria-label="Disconnect from Sign-Speak" disabled>Disconnect</button>
