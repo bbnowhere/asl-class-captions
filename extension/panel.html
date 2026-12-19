@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ASL Class Captions</title>
+  <link rel="stylesheet" href="panel.css">
+  <script type="module" src="panel.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <h1>ASL Class Captions</h1>
+    <div class="indicators">
+      <div id="status" class="pill" role="status" aria-live="polite">Not connected</div>
+      <div id="recognizing" class="pill" role="status" aria-live="polite">Recognition off</div>
+      <div id="usage" class="usage" aria-label="Usage this session">Recognized 0.0 s · Connected 0:00</div>
+    </div>
+  </header>
+
+  <p id="error" class="error" role="alert" hidden></p>
+
+  <main class="layout">
+    <section class="card" aria-labelledby="camera-heading">
+      <h2 id="camera-heading">Camera</h2>
+      <video id="preview" autoplay muted playsinline aria-label="Camera preview"></video>
+      <label for="camera">Camera</label>
+      <select id="camera" aria-label="Camera"></select>
+      <div class="buttons">
+        <button id="connect" type="button" aria-label="Connect to Sign-Speak">Connect</button>
+        <button id="disconnect" type="button" aria-label="Disconnect from Sign-Speak" disabled>Disconnect</button>
+        <button id="start" type="button" aria-label="Start recognition" disabled>Start recognition</button>
+        <button id="stop" type="button" aria-label="Stop recognition" disabled>Stop recognition</button>
+      </div>
+    </section>
+
+    <section class="card live" aria-labelledby="live-heading">
+      <h2 id="live-heading">Live recognition</h2>
+      <div id="activity" class="activity" role="status" aria-live="polite" hidden></div>
+      <!-- Updates several times a second, so it is not a live region. -->
+      <p id="partial" class="partial" aria-label="Live recognized text"></p>
+      <h2 id="finals-heading">Finished sentences</h2>
+      <ol id="finals" class="finals" aria-labelledby="finals-heading" aria-live="polite"></ol>
+    </section>
+  </main>
+
+  <details id="settings" class="card">
+    <summary>Settings</summary>
+    <form id="settings-form">
+      <label for="backendUrl">Backend URL</label>
+      <input id="backendUrl" name="backendUrl" type="url" required autocomplete="off">
+
+      <label for="appToken">App token</label>
+      <input id="appToken" name="appToken" type="password" autocomplete="off">
+
+      <label class="check">
+        <input id="signActivityDetection" name="signActivityDetection" type="checkbox">
+        Sign activity detection (shows signing / idle; billed per connected minute)
+      </label>
+      <label class="check">
+        <input id="autotrigger" name="autotrigger" type="checkbox">
+        Start and stop recognition automatically when I sign (needs sign activity detection)
+      </label>
+
+      <label for="audioMode">Audio section (testing)</label>
+      <select id="audioMode" name="audioMode">
+        <option value="transceiver">Empty audio track (recommended)</option>
+        <option value="recvonly">Receive-only audio (experimental)</option>
+        <option value="mic">Use my microphone</option>
+      </select>
+
+      <div class="buttons">
+        <button type="submit" aria-label="Save settings">Save settings</button>
+        <span id="settings-saved" role="status" aria-live="polite"></span>
+      </div>
+      <p class="hint">Settings apply on the next Connect.</p>
+    </form>
+  </details>
+
+  <details class="card">
+    <summary>Event log</summary>
+    <pre id="log" class="log" tabindex="0" aria-label="Sign-Speak event log"></pre>
+  </details>
+</body>
+</html>

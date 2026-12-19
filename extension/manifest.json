@@ -3,5 +3,19 @@
   "name": "ASL Class Captions",
   "version": "0.1.0",
   "description": "Turn the teacher's signing into native Zoom closed captions.",
+  "minimum_chrome_version": "116",
+  "action": {
+    "default_title": "Open the ASL Class Captions panel"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://api.sign-speak.com/*"
+  ],
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArQZUTUTJynQlpc+1NyYAhcCKLqIXlghlHmg3XESt3TOJfvjTtfQzyuXmuRy+jrtkl87vUHg/0Yn1gdSJ5ybGX2d2MKGhEWGP7TRH/oFtKq7bYAMX4k6eUrbxwwA9jHW6ZJtLyiAKDQ5pDkFPuDUthThDXCDWWPNTwfG8XrvM1GWjcxnsH3EpGqijKi4p+1u4rJ1pcbC6F/bc1O5ZKpsM/b865ppJ9qlc19mV9wQm92X9F4ow0k+FjQPOvZnjM08pseJlRvt/eD/CYl74voUp7xkyGrRkRcAhIKEe8omnAwut2bsmOs6q1RcI+Gyu0/6A8s4RYH2CgXP3rZlY2mJXPwIDAQAB"
 }
