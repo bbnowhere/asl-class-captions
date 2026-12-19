@@ -2,7 +2,9 @@
 # Mint one Sign-Speak client secret through the deployed backend.
 #
 # Usage:
-#   BACKEND_URL=https://asl-class-captions.<you>.workers.dev scripts/test-client-secret.sh ['<options json>']
+#   scripts/test-client-secret.sh ['<options json>']
+#   (asks for the Worker URL unless BACKEND_URL is set, e.g.
+#    export BACKEND_URL=https://asl-class-captions.<you>.workers.dev)
 # Examples:
 #   scripts/test-client-secret.sh
 #   scripts/test-client-secret.sh '{"sign_activity_detection":true}'
@@ -12,7 +14,9 @@
 # expires unused.
 set -euo pipefail
 
-: "${BACKEND_URL:?set BACKEND_URL to the deployed Worker URL}"
+if [[ -z "${BACKEND_URL:-}" ]]; then
+  read -rp "Worker URL (printed by wrangler deploy, https://...workers.dev): " BACKEND_URL
+fi
 if [[ -z "${APP_TOKEN:-}" ]]; then
   read -rsp "App token: " APP_TOKEN; echo
 fi
