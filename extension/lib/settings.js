@@ -4,6 +4,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   backendUrl: "https://asl-class-captions.chromeasl.workers.dev",
   appToken: "",
   zoomTokenUrl: "",
+  // Shown in front of each caption ("Alok: Hello!"), because Zoom labels
+  // third-party captions with a generic captioner name. Empty = no name.
+  captionName: "",
   cameraId: "",
   mode: "review", // review | delayed | live
   idleTimeoutMinutes: 3,

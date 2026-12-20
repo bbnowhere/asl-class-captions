@@ -64,6 +64,13 @@
         </div>
         <p id="zoom-status" class="zoom-status" role="status" aria-live="polite"></p>
 
+        <div class="name-field">
+          <label for="captionName">Your name on captions <span class="optional">(optional)</span></label>
+          <input id="captionName" type="text" maxlength="32" autocomplete="name" spellcheck="false"
+                 placeholder="e.g. Alok" aria-describedby="captionName-hint">
+          <p id="captionName-hint" class="hint">Zoom shows these captions under a generic captioner label. With a name, each caption reads <span id="captionName-example">“Hello everyone!”</span>, so the class sees who signed it.</p>
+        </div>
+
         <details id="zoom-edit" class="help">
           <summary id="zoom-edit-summary">Connect a Zoom meeting</summary>
           <ol class="steps">

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ASL Class Captions",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Turn the teacher's signing into native Zoom closed captions.",
   "minimum_chrome_version": "116",
   "action": {

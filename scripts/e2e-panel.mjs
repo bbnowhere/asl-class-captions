@@ -254,6 +254,17 @@ await command("send-top");
 await sleep(500);
 check("global send posts to Zoom", zoomHits.at(-1)?.body === "I teach ASL.", JSON.stringify(zoomHits.at(-1)));
 check("badge cleared", (await js(`chrome.action.getBadgeText({})`)) === "");
+
+// Name on captions: Zoom labels third-party captions generically, so the
+// signer's name goes in front of each caption.
+await js(`const n = document.getElementById("captionName"); n.value = "  Alok: "; n.dispatchEvent(new Event("input")); n.dispatchEvent(new Event("change"))`);
+await sleep(300);
+check("name tidied and saved", (await js(`chrome.storage.local.get("captionName").then(r => r.captionName)`)) === "Alok");
+check("name example updates", (await js(`document.getElementById("captionName-example").textContent`)) === "“Alok: Hello everyone!”");
+await js(`document.getElementById("zoom-test").click()`);
+await sleep(500);
+check("test caption carries the name", zoomHits.at(-1)?.body === "Alok: This is a test caption.", JSON.stringify(zoomHits.at(-1)));
+check("overlay shows the named caption", (await js(`document.getElementById("caption-overlay-text").textContent`)) === "Alok: This is a test caption.");
 if (floatOpen) {
   check("floating window: queue empty", (await js(`documentPictureInPicture.window.document.getElementById("f-next-text").textContent`)) === "No sentences waiting");
   await js(`documentPictureInPicture.window.close()`);
@@ -271,6 +282,7 @@ check("transcript has the 3 captions sent from the panel", (await js(`document.q
 await send("Page.reload", {}, sessionId);
 await sleep(1500);
 check("transcript kept after reload", (await js(`document.querySelectorAll("#sent li").length`)) === 3);
+check("name kept after reload", (await js(`document.getElementById("captionName").value`)) === "Alok");
 const dl = join(profile, "downloads");
 await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
 await js(`document.getElementById("export-srt").click()`);
@@ -295,8 +307,9 @@ const hitsBefore = zoomHits.length;
 await js(`document.activeElement.blur()`);
 await key("Enter");
 check("preview: nothing sent to Zoom", zoomHits.length === hitsBefore);
-check("preview: overlay shows it", (await js(`document.getElementById("caption-overlay-label").textContent + "|" + document.getElementById("caption-overlay-text").textContent`)) === "Preview|Practice with me.");
+check("preview: overlay shows it", (await js(`document.getElementById("caption-overlay-label").textContent + "|" + document.getElementById("caption-overlay-text").textContent`)) === "Preview|Alok: Practice with me.");
 check("preview: transcript entry tagged", (await js(`document.querySelector("#sent li:last-child")?.textContent ?? ""`)).includes("Practice with me.preview"));
+check("transcript keeps the plain sentence", !(await js(`document.querySelector("#sent li:last-child")?.textContent ?? ""`)).includes("Alok:"));
 await js(`document.getElementById("disconnect").click()`);
 await sleep(300);
 

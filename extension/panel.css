@@ -181,6 +181,10 @@ kbd {
 }
 
 .zoom-status { margin: 0.5rem 0 0; font-weight: 600; }
+.name-field { margin-top: 0.75rem; }
+.name-field .optional { font-weight: 400; color: var(--muted); }
+.name-field .hint { color: var(--muted); font-size: 16px; margin: 0.4rem 0 0; }
+.name-field #captionName-example { color: var(--fg); font-weight: 600; }
 .zoom-status[data-tone="ok"] { color: var(--ok); }
 .zoom-status[data-tone="bad"] { color: var(--bad); }
 

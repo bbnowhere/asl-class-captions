@@ -33,6 +33,7 @@ Zoom can't help: its captions only come from speech, so when a teacher signs, Zo
 
 - **Sign language into native Zoom captions.** Signing becomes real Zoom CC, posted through Zoom's own third-party captioning API. Everyone sees captions the way they already do, with no app, bot or extension on their side.
 - **Review-first live captioning.** Each recognized result is split into sentences. You approve a sentence with **Enter**, drop it with **Esc**, or click it to fix it. The yellow next-step line always says what to do, and sentences with a low recognition score are flagged.
+- **Captions carry the signer's name.** Zoom shows third-party captions under a generic captioner label, so the class can't tell who signed them. Set *Your name on captions* and each caption reads **"Alok: Hello everyone!"**. The signer's identity stays with their words, with no change needed from Zoom.
 - **Works without leaving Zoom.** A floating window stays on top of Zoom with the live text and the next sentence. Global keyboard shortcuts start, finish, send and discard while Zoom is in front.
 - **Fair to people with limited credits.** Recognition runs only between two presses of Space. A visible timer, a toolbar badge and an idle auto-stop make it hard to leave recognition running by mistake.
 - **Nothing extra to install.** Run Zoom in Chrome next to the panel, and one webcam serves both. A preview mode lets anyone try the whole flow without a Zoom meeting.
@@ -106,6 +107,8 @@ How server events drive the interface:
 **For Deaf signers:**
 - **Understood in your own language:** you sign in ASL, and the meeting reads English captions, with no typing.
 - **Your words, approved by you:** nothing appears under your name until you send it.
+- **Your name on your words:** captions can start with your name, so everyone knows who is signing, not just "Captioner".
+- **Your own record:** every sentence you sent is in the transcript, ready to export as `.txt` or `.srt`.
 - **Visual only:** no feature depends on sound, and there are no sound cues.
 - **Stay in the meeting:** the floating window and global shortcuts work over Zoom, so you keep your eyes on the class.
 
@@ -163,7 +166,7 @@ The recommended setup runs Zoom in Chrome, next to the panel. Chrome shares one 
 1. **Once per account:** in the Zoom web portal, go to **Settings → Meeting → Closed captioning**. Turn it on and allow the **API token for third-party closed captioning**.
 2. **Start the meeting** at [app.zoom.us](https://app.zoom.us) in Chrome. Make sure Zoom's **automatic captions are off**, or Zoom rejects outside captions (HTTP 403).
 3. **Copy the token:** the host opens **Captions**, sets up a third-party captioning service, and **copies the API token**. Menu wording varies by Zoom version.
-4. **Paste it into the panel:** in **Captions go to**, open **Connect a Zoom meeting**, paste the token, and click **Save token**. Then click **Send test caption**; it should appear as CC in the meeting.
+4. **Paste it into the panel:** in **Captions go to**, open **Connect a Zoom meeting**, paste the token, and click **Save token**. Optionally type **Your name on captions**. Then click **Send test caption**; it should appear as CC in the meeting.
 5. **Sign:** click **Float over Zoom**. Press **Space**, sign, press **Space**, then **Enter**. Participants turn on **CC / Show captions** in Zoom.
 
 Each new meeting needs a new token.
@@ -228,6 +231,7 @@ The Zoom desktop app works too. The only catch is the camera: many webcams serve
 | `extension/lib/signspeak.js` | Sign-Speak WebRTC client (event emitter: `status`, `partial`, `final`, `activity`, `usage`, `error`). |
 | `extension/lib/review-queue.js` | Review queue, and the splitter that turns finished results into one item per sentence. |
 | `extension/lib/zoom.js` | Zoom caption sender. It appends `&seq=N&lang=en-US` without re-encoding the token. `seq` always increases and is stored per token before each send. It retries once on network errors and 5xx, never on 403/404. |
+| `extension/lib/caption-text.js` | Builds the caption text, with the signer's name in front when one is set. |
 | `extension/lib/transcript.js` | Transcript store with `.txt` and `.srt` export. |
 | `extension/lib/float-window.js` | The floating window over Zoom (Document Picture-in-Picture). |
 | `extension/background.js` | Service worker: opens the panel, sends captions to Zoom, forwards global shortcuts. |
@@ -255,7 +259,7 @@ npx wrangler deploy
 No test calls Sign-Speak or Zoom, so they use no credits.
 
 ```bash
-npm test                      # 47 unit tests: Worker, WebRTC client, Zoom sender, seq counter, queue, splitter, SRT/TXT
+npm test                      # 51 unit tests: Worker, WebRTC client, Zoom sender, seq counter, queue, splitter, caption name, SRT/TXT
 node scripts/e2e-panel.mjs    # the real extension in headless Chrome, with Sign-Speak faked and Zoom intercepted
 ```
 
@@ -263,6 +267,7 @@ The end-to-end test covers:
 - Connect, then Space to start and Space to finish a sentence.
 - Enter to send, Esc to discard, and editing a sentence.
 - seq numbers after a reload, and 403 handling.
+- The signer's name on captions, sent to Zoom and kept after a reload.
 - The idle auto-stop, global shortcuts, the floating window and the badge.
 - Preview mode and transcript export.
 - Accessibility checks.
@@ -275,5 +280,6 @@ The end-to-end test covers:
 
 - **Accuracy:** recognition is best facing the camera in good light. Fingerspelled names come through less reliably than signs, which is one reason sentences are reviewed before sending.
 - **Sentence boundaries:** you press Space to finish each sentence. Sign-Speak's continuous mode, a preview under Settings, finishes sentences while you keep signing, but it bills for the whole time recognition runs.
+- **Caption label:** Zoom still shows its generic captioner label next to third-party captions. The name in front of each caption works around this; only Zoom can change the label itself.
 - **Languages:** ASL in, English captions (`en-US`) out.
 - **Credits:** recognition needs Sign-Speak credits. For judging they come from our backend.

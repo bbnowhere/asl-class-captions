@@ -6,6 +6,7 @@ import { ReviewQueue, SentenceSplitter } from "./lib/review-queue.js";
 import { checkTokenUrl } from "./lib/zoom.js";
 import { Transcript, exportFileName } from "./lib/transcript.js";
 import { FloatWindow } from "./lib/float-window.js";
+import { captionText, cleanName } from "./lib/caption-text.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -108,6 +109,8 @@ async function init() {
   // Re-read shortcuts when coming back from chrome://extensions/shortcuts.
   document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && renderGlobalShortcuts());
   $("settings-form").addEventListener("submit", onSaveSettings);
+  $("captionName").addEventListener("input", renderNameExample);
+  $("captionName").addEventListener("change", onSaveCaptionName);
   $("zoom-form").addEventListener("submit", onSaveZoomToken);
   $("zoom-test").addEventListener("click", sendTestCaption);
   $("send-top").addEventListener("click", sendTop);
@@ -372,7 +375,8 @@ async function sendTop() {
   sending = true;
   renderQueue(item);
   if (!preview) setZoomStatus("Sending…", "");
-  const result = preview ? { ok: true, seq: null } : await sendToZoom(item.text);
+  const caption = captionText(item.text, settings.captionName);
+  const result = preview ? { ok: true, seq: null } : await sendToZoom(caption);
   sending = false;
   if (result.ok) {
     hideError();
@@ -386,7 +390,7 @@ async function sendTop() {
     });
     await chrome.storage.local.set({ transcript: transcript.toJSON() });
     renderTranscript();
-    showCaption(item.text, preview);
+    showCaption(caption, preview);
     setZoomStatus(preview ? "Shown in preview (not sent to Zoom)." : `Sent caption #${result.seq}.`, "ok");
   } else {
     queue.restoreTop(item);
@@ -590,6 +594,21 @@ function renderZoomMode() {
   renderNextStep();
 }
 
+/** Save the name shown in front of captions (on change: blur or Enter). */
+async function onSaveCaptionName() {
+  const captionName = cleanName($("captionName").value);
+  await saveSettings({ captionName });
+  settings.captionName = captionName;
+  $("captionName").value = captionName;
+  renderNameExample();
+  setZoomStatus(captionName ? `Captions will show as “${captionName}: …”.` : "Captions will show without a name.", "ok");
+}
+
+/** Live example under the name field: “Alok: Hello everyone!”. */
+function renderNameExample() {
+  $("captionName-example").textContent = `“${captionText("Hello everyone!", $("captionName").value)}”`;
+}
+
 /** Show a caption over the camera preview, the way students see it in Zoom. */
 function showCaption(text, preview) {
   $("caption-overlay-label").textContent = preview ? "Preview" : "Students see";
@@ -602,12 +621,13 @@ function showCaption(text, preview) {
 async function sendTestCaption() {
   if (!(await onSaveZoomToken())) return;
   setZoomStatus("Sending a test caption…", "");
-  const result = await sendToZoom("ASL Class Captions: test caption");
+  const test = captionText("This is a test caption.", settings.captionName);
+  const result = await sendToZoom(test);
   setZoomStatus(
     result.ok ? `Test caption sent (#${result.seq}). Check Zoom's captions.` : result.message,
     result.ok ? "ok" : "bad",
   );
-  if (result.ok) showCaption("ASL Class Captions: test caption", false);
+  if (result.ok) showCaption(test, false);
 }
 
 function setZoomStatus(text, tone) {
@@ -725,6 +745,8 @@ function fillSettingsForm() {
   $("audioMode").value = settings.audioMode;
   $("continuous").checked = settings.continuous;
   $("zoomTokenUrl").value = settings.zoomTokenUrl;
+  $("captionName").value = settings.captionName;
+  renderNameExample();
   $("idleTimeoutMinutes").value = settings.idleTimeoutMinutes;
 }
 
